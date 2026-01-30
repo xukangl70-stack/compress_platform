@@ -1,0 +1,6 @@
+name: SimulinkDataset
+params:
+  path: data/data.npz
+  channel_var: Target_H_Set
+  weights_var: Target_W_MU_Set
+  

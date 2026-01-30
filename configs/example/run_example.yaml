@@ -1,0 +1,13 @@
+exp_name: example_run
+seed: 0
+device: cpu
+dataset:
+  config_path: configs/datasets/simulink.yaml
+task:
+  config_path: configs/tasks/compression.yaml
+method:
+  config_path: configs/methods/tucker_compression.yaml
+  params.ranks:
+    channel: [5, 5, 5, 5, 5]
+    weights: [5, 5, 5, 5]
+
