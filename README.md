@@ -10,6 +10,9 @@ A modular, reproducible experiment platform for tensor compression studies.
 Install dependencies:
 
 ```bash
+cd <path_to>/hw_compression
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
