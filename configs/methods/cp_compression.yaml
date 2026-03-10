@@ -1,7 +1,0 @@
-name: CPCompressionMethod
-params:
-  ranks: 
-    channel: 3
-    weights: 3
-  n_iter: 50
-  init_method: "random"

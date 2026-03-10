@@ -1,47 +1,23 @@
-"""Method base class."""
-from __future__ import annotations
-
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Iterable, Optional, List
-
-from src.types import TensorData
-
+from typing import Dict
+from src.types import LogCallback
+from src.types import Tensor
 
 class BaseMethod(ABC):
-    """Base interface for tensor methods."""
-
-    capabilities: Dict[str, bool] = {
-        "supports_complex": False,
-        "supports_gpu": False,
-    }
-
-    def __init__(self, **config: Any) -> None:
-        self.config = config
-        self.history: list[Dict[str, Any]] = []
+    def __init__(self) -> None:
+        self.task_type: str
 
     @abstractmethod
-    def fit(self, pair: Dict[str, TensorData], callbacks: Optional[Iterable[Any]] = None) -> "BaseMethod":
+    def reconstruct(self) -> Dict[str, Tensor]:
+        raise NotImplementedError
+    
+    @abstractmethod
+    def get_num_params(self) -> Dict[str, int]:
         raise NotImplementedError
 
-    def reconstruct(self):
-        return None
 
-    def get_params(self) -> Dict[str, Any]:
-        return dict(self.config)
-
-    def state_dict(self) -> Dict[str, Any]:
-        return {}
-
-    def load_state_dict(self, state: Dict[str, Any]) -> None:
-        _ = state
-
-    def num_params(self) -> List[int]:
-        return 0
-
-
-class BaseCompressionMethod(BaseMethod):
-    """Base interface for compression/representation methods."""
+class BaseCompressMethod(BaseMethod):
 
     @abstractmethod
-    def reconstruct(self):
+    def fit(self, data: Dict[str, Tensor], logcallback: LogCallback) -> None:
         raise NotImplementedError

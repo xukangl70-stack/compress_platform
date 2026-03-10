@@ -1,4 +1,4 @@
-__pycache__/
+__pycache__
 *.pyc
 *.pyo
 *.pyd
@@ -14,10 +14,13 @@ htmlcov/
 venv/
 env/
 
+data/
+
 build/
 dist/
 
 outputs/
+multirun/
 
 .DS_Store
 Thumbs.db
