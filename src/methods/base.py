@@ -1,11 +1,12 @@
 from abc import ABC, abstractmethod
-from typing import Dict
+from typing import Dict, Any
 from src.types import LogCallback
 from src.types import Tensor
 
 class BaseMethod(ABC):
-    def __init__(self) -> None:
-        self.task_type: str
+    def __init__(self, **method_cfg: Any) -> None:
+        self.cfg = method_cfg
+        self.fitted = False
 
     @abstractmethod
     def reconstruct(self) -> Dict[str, Tensor]:

@@ -10,9 +10,7 @@ from tensorly import cp_to_tensor
 class CPCompression(BaseCompressMethod):
 
     def __init__(self, **method_cfg: Any) -> None:
-        super().__init__()
-        self.cfg = method_cfg
-        self.fitted = False
+        super().__init__(**method_cfg)
 
     def fit(self, data, logcallback):
 
@@ -20,7 +18,7 @@ class CPCompression(BaseCompressMethod):
             dense = data[which].dense
             rank = self.cfg[which + "_rank"]
 
-            weights, factors = parafac(dense, rank=rank, n_iter_max=self.cfg['n_iter_max'], init=self.cfg["init_method"])
+            weights, factors = parafac(dense, rank=rank, n_iter_max=self.cfg['n_iter_max'], init=self.cfg["init_method"], random_state=0)
             if weights is None:
                 weights = np.ones(factors[0].shape[1])
 
