@@ -31,6 +31,7 @@ class SimulinkDataCfg(DataCfg):
     _target_: str = "src.data.SimulinkData"
     _name: str = "simulink"
     path: str = "data/data.npz"
+    tensor_name: str = "channel"
     weights_var: str = "Target_H_Set"
     channel_var: str = "Target_W_MU_Set"
 
@@ -45,10 +46,42 @@ class MethodCfg:
 class CPCompressionCfg(MethodCfg):
     _target_: str = "src.methods.CPCompression"
     _name: str = "cp"
-    c_rank: int = 2
-    w_rank: int = 2
+    rank: int = 2
     init_method: str = "random"  # or "svd"
     n_iter_max: int = 100
+
+
+@dataclass
+class TensorRingCompressionCfg(MethodCfg):
+    _target_: str = "src.methods.TensorRingCompression"
+    _name: str = "tensor_ring"
+    mode_order: Tuple[int, ...] = (0, 1, 2, 3, 4)
+    rank_caps: Tuple[int, ...] = (8, 64, 192, 192)
+    svd_driver: str = "gesdd"
+    note: str = "rank-1 closure Tensor Ring / TT-style solution"
+
+
+# --------- group: reconstructor ----------
+@dataclass
+class ReconstructorCfg:
+    _target_: str = MISSING
+    _name: str = MISSING
+    _group: str = "reconstructor"
+
+
+@dataclass
+class ExactReconstructorCfg(ReconstructorCfg):
+    _target_: str = "src.reconstructors.ExactTNCReconstructor"
+    _name: str = "exact_tnc"
+
+
+@dataclass
+class PNEReconstructorCfg(ReconstructorCfg):
+    _target_: str = "src.reconstructors.PNETNCReconstructor"
+    _name: str = "pne_tnc"
+    partition_key: str = "tr_bond_3"
+    projector_rank: int = 128
+    svd_driver: str = "gesdd"
 
 # --------- top-level config ----------
 @dataclass
@@ -57,6 +90,7 @@ class Config:
         {"task": "compress"},
         {"data": "simulink"},
         {"method": "cp"},
+        {"reconstructor": "exact_tnc"},
         "_self_"
     ])
 
@@ -65,6 +99,7 @@ class Config:
     task: TaskCfg = MISSING
     data: DataCfg = MISSING
     method: MethodCfg = MISSING
+    reconstructor: ReconstructorCfg = MISSING
     
     hydra: HydraConf = field(default_factory=lambda: HydraConf(
         run=RunDir(dir="outputs/${exp}/${subexp}/${now:%Y-%m-%d_%H-%M-%S}"),
@@ -82,6 +117,11 @@ def register_configs():
     cs.store(name="config", node=Config)
     Cfg_list = [CompressTaskCfg,
                 SimulinkDataCfg,
-                CPCompressionCfg]
+                CPCompressionCfg,
+                TensorRingCompressionCfg,
+                ExactReconstructorCfg,
+                PNEReconstructorCfg]
     for cfg in Cfg_list:
         cs.store(group=cfg._group, name=cfg._name, node=cfg)
+    cs.store(group="reconstructor", name="exact", node=ExactReconstructorCfg)
+    cs.store(group="reconstructor", name="pne", node=PNEReconstructorCfg)

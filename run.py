@@ -11,8 +11,9 @@ def main(cfg: DictConfig):
     dataset = hydra.utils.instantiate(cfg.data)
     method = hydra.utils.instantiate(cfg.method)
     task = hydra.utils.instantiate(cfg.task)
+    reconstructor = hydra.utils.instantiate(cfg.reconstructor)
 
-    task.setup(dataset, method)
+    task.setup(dataset, method, reconstructor)
     result = task.run()
     result.save(out_dir)
 

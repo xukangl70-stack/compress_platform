@@ -11,7 +11,7 @@ if (Test-Path -Path $subexp_dir) {
 }
 
 python run.py -m exp=$exp subexp=$subexp `
-method=cp method.c_rank=1,2 method.w_rank=1
+data.tensor_name=channel method=cp method.rank=1,2
 
 python run.py -m exp=$exp subexp=$subexp `
-method=cp method.w_rank=2,3 method.c_rank=2
+data.tensor_name=weights method=cp method.rank=2,3

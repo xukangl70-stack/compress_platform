@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from src.types import Tensor, Array
-from typing import Optional, Any, Dict
+from typing import Any
 import copy
 
 
@@ -8,34 +8,26 @@ class BaseData(ABC):
 
     def __init__(self, **data_cfg: Any):
         self.cfg = data_cfg
+        self.tensor_name = self.cfg["tensor_name"]
         self._data = self._make_data()
         self._data_eval = copy.deepcopy(self._data)
     
     @abstractmethod
-    def _make_data(self) -> Dict[str, Array]:
+    def _make_data(self) -> Array:
         raise NotImplementedError
     
-    def get_size(self) -> Dict[str, int]:
-        weights = self._data["w"]
-        channel = self._data["c"]
-        return {
-            "w": int(weights.size),
-            "c": int(channel.size)
-        }
+    def get_name(self) -> str:
+        return self.tensor_name
 
-    def get(self, split: str) -> Dict[str, Tensor]:
+    def get_size(self) -> int:
+        return int(self._data.size)
+
+    def get(self, split: str) -> Tensor:
         if split == 'fit':
-            weights = self._data["w"]
-            channel = self._data["c"]
+            dense = self._data
         elif split == 'eval':
-            weights = self._data_eval["w"]
-            channel = self._data_eval["c"]
+            dense = self._data_eval
         else:
             raise ValueError(f"Unsupported split: {split}")
-        
-        weights_tensor = Tensor(shape=weights.shape, dense=weights)
-        channel_tensor = Tensor(shape=channel.shape, dense=channel)
-        return {
-            "w": weights_tensor,
-            "c": channel_tensor
-        }
+
+        return Tensor(shape=dense.shape, dense=dense)

@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
-from typing import Dict, Any
+from typing import Any
+from src.tnc import TensorNetwork
 from src.types import LogCallback
 from src.types import Tensor
 
@@ -9,16 +10,19 @@ class BaseMethod(ABC):
         self.fitted = False
 
     @abstractmethod
-    def reconstruct(self) -> Dict[str, Tensor]:
+    def get_tensor_network(self) -> TensorNetwork:
         raise NotImplementedError
     
     @abstractmethod
-    def get_num_params(self) -> Dict[str, int]:
+    def get_num_params(self) -> int:
         raise NotImplementedError
+
+    def reconstruct(self) -> Tensor:
+        return self.get_tensor_network().contract()
 
 
 class BaseCompressMethod(BaseMethod):
 
     @abstractmethod
-    def fit(self, data: Dict[str, Tensor], logcallback: LogCallback) -> None:
+    def fit(self, data: Tensor, logcallback: LogCallback) -> None:
         raise NotImplementedError
