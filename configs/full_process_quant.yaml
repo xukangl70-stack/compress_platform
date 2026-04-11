@@ -17,8 +17,9 @@ method:
   start_mode: 0
   svd_method: truncated_svd
   quant:
+    # Method-level override (takes precedence over top-level defaults)
     param_quant: true
-    granularity: per_core
+    param_granularity: per_core
 
 quant:
   enabled: true
@@ -31,7 +32,8 @@ quant:
   scale_strategy: max_abs
   granularity: per_component
   input_quant: true
-  param_quant: true
+  # Global default can stay conservative; method.quant decides if needed.
+  param_quant: false
   process_requant: true
   output_quant: true
   requant_policy: per_step

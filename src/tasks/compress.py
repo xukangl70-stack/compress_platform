@@ -5,7 +5,12 @@ from typing import Any
 from src.data.base import BaseData
 import numpy as np
 from src.metrics import CR, NMSE, NMSE_dB, RMSE, val_NMSE_dense, val_RMSE_dense
-from src.quantization import QuantizationRuntimeConfig, merge_quant_config, quantize_tensor
+from src.quantization import (
+    QuantizationRuntimeConfig,
+    maybe_apply_source_quant,
+    merge_quant_config,
+    quantize_tensor,
+)
 from src.reconstructors.base import BaseReconstructor
 from src.types import Tensor
 
@@ -38,6 +43,8 @@ class CompressTask(BaseTask):
         override = {}
         if hasattr(self.method, "cfg"):
             override = dict(getattr(self.method, "cfg", {}).get("quant", {}))
+        if "granularity" in override and "param_granularity" not in override:
+            override["param_granularity"] = override["granularity"]
         return merge_quant_config(self.runtime_quant.to_dict(), override)
 
     def _resolve_reconstructor_quant_cfg(self) -> dict[str, Any]:
@@ -51,27 +58,26 @@ class CompressTask(BaseTask):
             raise ValueError("Method and data must be set before running the task.")
         data_fit_float = self.dataset.get(split="fit")
         data_eval_float = self.dataset.get(split="eval")
-        source_spec = self.runtime_quant.build_spec(granularity=self.runtime_quant.input_granularity)
-        self.source_quant_fit = None
-        self.source_quant_eval = None
-
-        if self.runtime_quant.enabled and self.runtime_quant.input_quant:
-            self.source_quant_fit = quantize_tensor(data_fit_float.dense, source_spec)
-            self.source_quant_eval = quantize_tensor(data_eval_float.dense, source_spec)
-            data_fit = self._to_tensor(self.source_quant_fit.dequantized)
-            self.data_eval_quant_ref = self._to_tensor(self.source_quant_eval.dequantized)
-        else:
-            data_fit = self._to_tensor(data_fit_float.dense)
-            self.data_eval_quant_ref = self._to_tensor(data_eval_float.dense)
+        source_quant = maybe_apply_source_quant(
+            data_fit_float.dense,
+            data_eval_float.dense,
+            self.runtime_quant,
+        )
+        self.source_quant_fit = source_quant.fit_quant
+        self.source_quant_eval = source_quant.eval_quant
+        data_fit = self._to_tensor(source_quant.fit_dense)
+        self.data_eval_quant_ref = self._to_tensor(source_quant.eval_dense)
 
         self.data_fit_float = self._to_tensor(data_fit_float.dense)
         self.data_eval_float = self._to_tensor(data_eval_float.dense)
         self.data_fit_quant = data_fit
 
+        self.method_quant_cfg = self._resolve_method_quant_cfg()
+        self.reconstructor_quant_cfg = self._resolve_reconstructor_quant_cfg()
         if hasattr(self.method, "set_quant_config"):
-            self.method.set_quant_config(self._resolve_method_quant_cfg())
+            self.method.set_quant_config(self.method_quant_cfg)
         if self.reconstructor is not None and hasattr(self.reconstructor, "set_quant_config"):
-            self.reconstructor.set_quant_config(self._resolve_reconstructor_quant_cfg())
+            self.reconstructor.set_quant_config(self.reconstructor_quant_cfg)
 
         self.method.fit(data_fit, self.logcallback)
         eval = self.evaluate()
@@ -140,18 +146,21 @@ class CompressTask(BaseTask):
             if hasattr(self.method, "get_storage_stats")
             else {"param_bits": rec_size * 64, "effective_storage_bits": rec_size * 64}
         )
+        effective_param_quant = bool(storage_stats.get("param_quant_enabled", self.runtime_quant.param_quant))
         original_bits = int(np.asarray(data_eval.dense).size * np.asarray(data_eval.dense).dtype.itemsize * 8)
         effective_storage_bits = int(storage_stats.get("effective_storage_bits", rec_size * 64))
         storage_cr_bits = float(original_bits / effective_storage_bits) if effective_storage_bits > 0 else float("inf")
+        process_policy = getattr(self.reconstructor, "last_quant_process", {}) or {}
+        effective_requant_policy = process_policy.get("policy", str(self.runtime_quant.requant_policy))
 
         eval.update(
             {
                 "quant_enabled": bool(self.runtime_quant.enabled),
                 "quant_mode": str(self.runtime_quant.mode),
                 "input_quant": bool(self.runtime_quant.input_quant),
-                "param_quant": bool(self.runtime_quant.param_quant),
+                "param_quant": effective_param_quant,
                 "process_requant": bool(self.runtime_quant.process_requant),
-                "requant_policy": str(self.runtime_quant.requant_policy),
+                "requant_policy": str(effective_requant_policy),
                 "bitwidth": int(self.runtime_quant.bitwidth),
                 "scale_strategy": str(self.runtime_quant.scale_strategy),
                 "granularity": str(self.runtime_quant.granularity),

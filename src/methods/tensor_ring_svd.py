@@ -5,7 +5,7 @@ from tensorly.tenalg.svd import svd_interface
 from tensorly.tr_tensor import TRTensor, validate_tr_rank
 
 from src.methods.base import BaseCompressMethod
-from src.quantization import QuantizationRuntimeConfig, merge_quant_config, quantize_tensor
+from src.quantization import QuantizationRuntimeConfig, merge_quant_config, quantize_param_storage
 from src.tnc import TensorNetwork, TensorNetworkNode
 from src.types import Array
 from src.types import Tensor
@@ -188,82 +188,16 @@ class TensorRingSVDCompression(BaseCompressMethod):
             raise ValueError("Model must be fitted before get_param_records.")
         return list(self.param_records)
 
-    @staticmethod
-    def _meta_scale_count(meta: dict[str, Any]) -> int:
-        count = 0
-        for key in ("scale_real", "scale_imag"):
-            value = meta.get(key)
-            if value is None:
-                continue
-            count += int(np.asarray(value).size)
-        return count
-
     def _build_param_storage(self) -> None:
         runtime_base = QuantizationRuntimeConfig(**self.quant_cfg) if self.quant_cfg else QuantizationRuntimeConfig()
         runtime_payload = merge_quant_config(runtime_base.to_dict(), self.cfg.get("quant"))
         runtime = QuantizationRuntimeConfig(**runtime_payload)
-
-        param_quant_enabled = bool(runtime.enabled and runtime.param_quant and runtime.mode == "full_process_quant")
-        self.param_records = []
-        used_cores: list[np.ndarray] = []
-
-        float_bits = 0
-        quant_bits = 0
-        scale_count = 0
-        sat_values: list[float] = []
-
-        granularity = str(runtime.param_granularity or runtime.granularity)
-        spec = runtime.build_spec(granularity=granularity)
-        for idx, core in enumerate(self.cores_float):
-            core_np = np.asarray(core)
-            float_bits += int(core_np.size * core_np.dtype.itemsize * 8)
-
-            record: dict[str, Any] = {
-                "name": f"core_{idx}",
-                "kind": "core",
-                "float_tensor": np.array(core_np, copy=True),
-            }
-
-            if param_quant_enabled:
-                q = quantize_tensor(core_np, spec)
-                q_tensor = np.asarray(q.quantized)
-                dq_tensor = np.asarray(q.dequantized)
-                used_cores.append(np.array(dq_tensor, copy=True))
-
-                bits_per_elem = int(runtime.bitwidth) * (2 if np.iscomplexobj(core_np) else 1)
-                quant_bits += int(core_np.size * bits_per_elem)
-                scale_count += self._meta_scale_count(q.meta)
-                sat = q.meta.get("quant_saturation_ratio")
-                if sat is not None:
-                    sat_values.append(float(sat))
-
-                record.update(
-                    {
-                        "quantized_tensor": np.array(q_tensor, copy=True),
-                        "dequantized_tensor": np.array(dq_tensor, copy=True),
-                        "quant_meta": dict(q.meta),
-                    }
-                )
-            else:
-                used_cores.append(np.array(core_np, copy=True))
-                record.update(
-                    {
-                        "quantized_tensor": None,
-                        "dequantized_tensor": np.array(core_np, copy=True),
-                        "quant_meta": None,
-                    }
-                )
-
-            self.param_records.append(record)
-
-        self.cores = used_cores
-        effective_bits = int(quant_bits + scale_count * 32) if param_quant_enabled else int(float_bits)
-        self.storage_stats = {
-            "param_quant_enabled": param_quant_enabled,
-            "param_quant_granularity": granularity,
-            "float_param_count": int(sum(core.size for core in self.cores_float)),
-            "float_param_bits": int(float_bits),
-            "param_bits": int(quant_bits if param_quant_enabled else float_bits),
-            "effective_storage_bits": int(effective_bits),
-            "param_quant_saturation_ratio": float(np.mean(sat_values)) if sat_values else 0.0,
-        }
+        params = [(f"core_{idx}", "core", np.asarray(core)) for idx, core in enumerate(self.cores_float)]
+        result = quantize_param_storage(
+            params,
+            runtime,
+            granularity=str(runtime.param_granularity or runtime.granularity),
+        )
+        self.cores = [np.array(item, copy=True) for item in result.tensors]
+        self.param_records = list(result.records)
+        self.storage_stats = dict(result.stats)
