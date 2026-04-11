@@ -19,16 +19,16 @@ def _sq_abs(x):
 
 
 def val_RMSE(original: Tensor, reconstructed: Tensor):
-    err = original.dense - reconstructed.dense
+    err = np.asarray(original.dense) - np.asarray(reconstructed.dense)
     mse = np.mean(_sq_abs(err))
     return float(np.sqrt(mse))
 
 
 def val_NMSE(original: Tensor, reconstructed: Tensor):
-    err = original.dense - reconstructed.dense
+    err = np.asarray(original.dense) - np.asarray(reconstructed.dense)
 
     mse = np.mean(_sq_abs(err))
-    ref_power = np.mean(_sq_abs(original.dense))
+    ref_power = np.mean(_sq_abs(np.asarray(original.dense)))
 
     if ref_power == 0:
         return float("inf")
@@ -41,6 +41,21 @@ def val_NMSE_dB(original: Tensor, reconstructed: Tensor):
     if nmse == 0:
         return float("-inf")
     return float(10 * np.log10(nmse))
+
+
+def val_NMSE_dense(original: np.ndarray, reconstructed: np.ndarray) -> float:
+    err = np.asarray(original) - np.asarray(reconstructed)
+    mse = np.mean(_sq_abs(err))
+    ref_power = np.mean(_sq_abs(np.asarray(original)))
+    if ref_power == 0:
+        return float("inf")
+    return float(mse / ref_power)
+
+
+def val_RMSE_dense(original: np.ndarray, reconstructed: np.ndarray) -> float:
+    err = np.asarray(original) - np.asarray(reconstructed)
+    mse = np.mean(_sq_abs(err))
+    return float(np.sqrt(mse))
 
 def CR(num_original: int, num_factors: int, which: str) -> Dict[str, Any]:
     return {which + "_" + "CR": val_CR(num_original, num_factors)}

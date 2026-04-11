@@ -1,0 +1,42 @@
+defaults:
+  - task: compress
+  - data: simulink
+  - method: tensor_ring_svd
+  - reconstructor: exact
+  - _self_
+
+exp: full_process_quant_hydra
+
+data:
+  use_cache: true
+  tensor_name: channel
+
+method:
+  mode_order: [0, 2, 3, 1, 4]
+  tr_ranks: [1, 2, 4, 4, 8, 1]
+  start_mode: 0
+  svd_method: truncated_svd
+  quant:
+    param_quant: true
+    granularity: per_core
+
+quant:
+  enabled: true
+  mode: full_process_quant
+  bitwidth: 6
+  signed: true
+  codebook: symmetric
+  qmin: -31
+  qmax: 31
+  scale_strategy: max_abs
+  granularity: per_component
+  input_quant: true
+  param_quant: true
+  process_requant: true
+  output_quant: true
+  requant_policy: per_step
+  percentile: 0.999
+  input_granularity: per_component
+  param_granularity: per_core
+  process_granularity: per_component
+  output_granularity: per_component

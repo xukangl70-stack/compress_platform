@@ -28,3 +28,10 @@ Thumbs.db
 .vscode/
 
 tr_pne/
+
+experiments/results/
+experiments/**/__pycache__/
+
+reports/
+
+sketch_tnc/
