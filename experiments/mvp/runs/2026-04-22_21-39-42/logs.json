@@ -1,0 +1,23 @@
+[
+  {
+    "method": "tensor_ring_svd",
+    "mode_order": [
+      0,
+      2,
+      3,
+      1,
+      4
+    ],
+    "start_mode": 0,
+    "tr_ranks": [
+      1,
+      8,
+      64,
+      224,
+      256,
+      1
+    ],
+    "params": 1105984,
+    "note": "mvp report repro"
+  }
+]

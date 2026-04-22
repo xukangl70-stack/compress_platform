@@ -1,0 +1,13 @@
+{
+  "summary": {
+    "num_metrics": 11,
+    "quant_enabled": false,
+    "bitwidth": 6
+  },
+  "highlight_metrics": {
+    "channel_CR": 2.0146982234824375,
+    "channel_NMSE": 8.173898809757198e-05,
+    "channel_NMSE_dB": -40.87570743017389,
+    "exact_baseline_channel_NMSE_dB": -127.77432480444185
+  }
+}

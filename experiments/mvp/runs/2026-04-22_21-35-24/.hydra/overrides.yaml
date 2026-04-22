@@ -1,0 +1,9 @@
+- exp=mvp
+- task=compress
+- data=simulink
+- data.use_cache=False
+- method=tensor_ring_svd
+- reconstructor=simple_svd
+- reconstructor.partition_key=tr_bond_0
+- reconstructor.projector_rank=2
+- reconstructor.svd_driver=gesdd

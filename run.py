@@ -7,8 +7,9 @@ from src.utils import _dump_json
 from conf import register_configs
 register_configs()
 
+
 @hydra.main(config_path=None, config_name="config", version_base=None)
-def main(cfg: DictConfig):    
+def main(cfg: DictConfig):
     out_dir = Path(HydraConfig.get().runtime.output_dir)
     dataset = hydra.utils.instantiate(cfg.data)
     method = hydra.utils.instantiate(cfg.method)
@@ -37,15 +38,6 @@ def main(cfg: DictConfig):
             },
         },
     )
-    headers = ["metric", "value"]
-    rows = [[key, value] for key, value in result.eval.items()]
-    table_lines = [
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join(["---"] * len(headers)) + " |",
-        *["| " + " | ".join(str(v) for v in row) + " |" for row in rows],
-        "",
-    ]
-    (out_dir / "table.md").write_text("\n".join(table_lines), encoding="utf-8")
 
     print(result.eval)
 

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import List, Tuple, Any
+from typing import Any, List, Tuple
 from omegaconf import MISSING
 from hydra.core.config_store import ConfigStore
 from hydra.conf import HydraConf, RunDir, SweepDir, JobConf
@@ -27,7 +27,7 @@ class DataCfg:
     _target_: str = MISSING
     _name: str = MISSING
     _group: str = "data"
-    quant_enabled: bool = True
+    quant_enabled: bool = False
     quant_bitwidth: int = 6
 
 @dataclass
@@ -74,7 +74,6 @@ class TensorRingSVDCompressionCfg(MethodCfg):
     tr_ranks: Tuple[int, ...] = (1, 2, 4, 4, 8, 1)
     start_mode: int = 0
     svd_method: str = "truncated_svd"
-    note: str = "source quant experiment"
 
 
 @dataclass
@@ -120,7 +119,7 @@ class Config:
         "_self_"
     ])
 
-    exp: str = "preprocess_quant"
+    exp: str = "manual"
     task: TaskCfg = MISSING
     data: DataCfg = MISSING
     method: MethodCfg = MISSING

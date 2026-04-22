@@ -1,0 +1,38 @@
+{
+  "eval": {
+    "channel_CR": 795.7942857142857,
+    "channel_RMSE": 0.15766171997750048,
+    "channel_NMSE": 0.32757948656751146,
+    "channel_NMSE_dB": -4.846833021175748,
+    "quant_enabled": false,
+    "bitwidth": 6,
+    "reconstructor_name": "SimpleSVDReconstructor",
+    "reconstruction_time_sec": 0.007944400073029101,
+    "exact_reconstruction_time_sec": 0.008014600025489926,
+    "reconstruction_speedup_vs_exact": 1.008836407005628,
+    "exact_baseline_channel_NMSE_dB": -4.846833021175748
+  },
+  "logs": [
+    {
+      "method": "tensor_ring_svd",
+      "mode_order": [
+        0,
+        2,
+        3,
+        1,
+        4
+      ],
+      "start_mode": 0,
+      "tr_ranks": [
+        1,
+        2,
+        4,
+        4,
+        8,
+        1
+      ],
+      "params": 2800,
+      "note": "source quant experiment"
+    }
+  ]
+}
