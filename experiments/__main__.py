@@ -14,11 +14,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     run_parser = subparsers.add_parser("run", help="Run one experiment")
     run_parser.add_argument("name", help="Experiment name")
-    run_parser.add_argument("--output-root", default="experiments/results", help="Results root directory")
+    run_parser.add_argument("--output-root", default=None, help="Results root directory")
 
     analyze_parser = subparsers.add_parser("analyze", help="Analyze an existing experiment result")
     analyze_parser.add_argument("name", help="Experiment name")
-    analyze_parser.add_argument("--output-root", default="experiments/results", help="Results root directory")
+    analyze_parser.add_argument("--output-root", default=None, help="Results root directory")
 
     return parser
 

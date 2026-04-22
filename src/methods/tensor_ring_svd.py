@@ -5,7 +5,6 @@ from tensorly.tenalg.svd import svd_interface
 from tensorly.tr_tensor import TRTensor, validate_tr_rank
 
 from src.methods.base import BaseCompressMethod
-from src.quantization import QuantizationRuntimeConfig, merge_quant_config, quantize_param_storage
 from src.tnc import TensorNetwork, TensorNetworkNode
 from src.types import Array
 from src.types import Tensor
@@ -104,11 +103,6 @@ def tensor_ring_svd_no_flip(
 
 
 class TensorRingSVDCompression(BaseCompressMethod):
-    def __init__(self, **method_cfg: Any) -> None:
-        super().__init__(**method_cfg)
-        self.param_records: list[dict[str, Any]] = []
-        self.storage_stats: dict[str, Any] = {}
-
     def fit(self, data: Tensor, logcallback) -> None:
         dense = np.asarray(data.dense)
         mode_order = normalize_mode_order(self.cfg["mode_order"], dense.ndim)
@@ -129,8 +123,6 @@ class TensorRingSVDCompression(BaseCompressMethod):
             start_mode=start_mode,
             svd_method=str(self.cfg.get("svd_method", "truncated_svd")),
         )
-        self.cores_float = [np.asarray(core) for core in self.cores]
-        self._build_param_storage()
         self.fitted = True
 
         if logcallback is not None:
@@ -142,7 +134,6 @@ class TensorRingSVDCompression(BaseCompressMethod):
                     "tr_ranks": list(self.ranks),
                     "params": tensor_ring_num_params(self.cores),
                     "note": self.cfg.get("note"),
-                    "param_quant_enabled": bool(self.storage_stats.get("param_quant_enabled", False)),
                 }
             )
 
@@ -177,27 +168,3 @@ class TensorRingSVDCompression(BaseCompressMethod):
         if not self.fitted:
             raise ValueError("Model must be fitted before get_num_params.")
         return tensor_ring_num_params(self.cores)
-
-    def get_storage_stats(self) -> dict[str, Any]:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before get_storage_stats.")
-        return dict(self.storage_stats)
-
-    def get_param_records(self) -> list[dict[str, Any]]:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before get_param_records.")
-        return list(self.param_records)
-
-    def _build_param_storage(self) -> None:
-        runtime_base = QuantizationRuntimeConfig(**self.quant_cfg) if self.quant_cfg else QuantizationRuntimeConfig()
-        runtime_payload = merge_quant_config(runtime_base.to_dict(), self.cfg.get("quant"))
-        runtime = QuantizationRuntimeConfig(**runtime_payload)
-        params = [(f"core_{idx}", "core", np.asarray(core)) for idx, core in enumerate(self.cores_float)]
-        result = quantize_param_storage(
-            params,
-            runtime,
-            granularity=str(runtime.param_granularity or runtime.granularity),
-        )
-        self.cores = [np.array(item, copy=True) for item in result.tensors]
-        self.param_records = list(result.records)
-        self.storage_stats = dict(result.stats)

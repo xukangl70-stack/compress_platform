@@ -7,7 +7,7 @@ from src.utils import _dump_json
 from conf import register_configs
 register_configs()
 
-@hydra.main(config_name="config", version_base=None)
+@hydra.main(config_path=None, config_name="config", version_base=None)
 def main(cfg: DictConfig):    
     out_dir = Path(HydraConfig.get().runtime.output_dir)
     dataset = hydra.utils.instantiate(cfg.data)
@@ -15,8 +15,7 @@ def main(cfg: DictConfig):
     task = hydra.utils.instantiate(cfg.task)
     reconstructor = hydra.utils.instantiate(cfg.reconstructor)
 
-    quant_cfg = OmegaConf.to_container(cfg.quant, resolve=True) if "quant" in cfg else {}
-    task.setup(dataset, method, reconstructor, quant_cfg=quant_cfg)
+    task.setup(dataset, method, reconstructor)
     result = task.run()
     result.save(out_dir)
     full_cfg = OmegaConf.to_container(cfg, resolve=True)
@@ -28,8 +27,8 @@ def main(cfg: DictConfig):
         {
             "summary": {
                 "num_metrics": len(result.eval),
-                "quant_enabled": bool(quant_cfg.get("enabled", False)),
-                "quant_mode": quant_cfg.get("mode", "source_quant"),
+                "quant_enabled": bool(getattr(cfg.data, "quant_enabled", False)),
+                "bitwidth": getattr(cfg.data, "quant_bitwidth", None),
             },
             "highlight_metrics": {
                 key: value

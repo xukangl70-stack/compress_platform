@@ -30,6 +30,7 @@ Thumbs.db
 tr_pne/
 
 experiments/results/
+experiments/**/artifacts/
 experiments/**/__pycache__/
 
 reports/

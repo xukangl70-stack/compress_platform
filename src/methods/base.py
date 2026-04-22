@@ -9,7 +9,6 @@ class BaseMethod(ABC):
     def __init__(self, **method_cfg: Any) -> None:
         self.cfg = method_cfg
         self.fitted = False
-        self.quant_cfg: dict[str, Any] = {}
 
     @abstractmethod
     def get_tensor_network(self) -> TensorNetwork:
@@ -18,9 +17,6 @@ class BaseMethod(ABC):
     @abstractmethod
     def get_num_params(self) -> int:
         raise NotImplementedError
-
-    def set_quant_config(self, quant_cfg: dict[str, Any] | None) -> None:
-        self.quant_cfg = dict(quant_cfg or {})
 
     def reconstruct(self) -> Tensor:
         return self.get_tensor_network().contract()

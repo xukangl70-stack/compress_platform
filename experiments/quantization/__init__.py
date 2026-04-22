@@ -1,7 +1,0 @@
-from experiments.quantization.full_process_quant import FullProcessQuantExperiment
-from experiments.quantization.source_quant import SourceQuantExperiment
-from experiments.registry import register_experiment
-
-
-register_experiment(SourceQuantExperiment())
-register_experiment(FullProcessQuantExperiment())

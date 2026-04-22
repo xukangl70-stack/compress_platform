@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from inspect import getfile
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,15 @@ class BaseExperiment(ABC):
     name: str
     description: str
 
-    def output_root(self, base_dir: str | Path = "experiments/results") -> Path:
+    def experiment_dir(self) -> Path:
+        module_path = Path(getfile(self.__class__)).resolve()
+        if module_path.parent.name == "scripts":
+            return module_path.parent.parent
+        return module_path.parent
+
+    def output_root(self, base_dir: str | Path | None = None) -> Path:
+        if base_dir is None:
+            return self.experiment_dir() / "artifacts" / "run"
         return Path(base_dir) / self.name
 
     @abstractmethod
@@ -43,7 +52,7 @@ class BaseExperiment(ABC):
     def analyze_results(self, results: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
 
-    def _artifacts(self, base_dir: str | Path = "experiments/results") -> ExperimentArtifacts:
+    def _artifacts(self, base_dir: str | Path | None = None) -> ExperimentArtifacts:
         root = self.output_root(base_dir)
         return ExperimentArtifacts(
             root=root,
@@ -53,7 +62,7 @@ class BaseExperiment(ABC):
             table_path=root / "table.md",
         )
 
-    def run(self, base_dir: str | Path = "experiments/results") -> ExperimentArtifacts:
+    def run(self, base_dir: str | Path | None = None) -> ExperimentArtifacts:
         artifacts = self._artifacts(base_dir)
         artifacts.root.mkdir(parents=True, exist_ok=True)
 
@@ -77,7 +86,7 @@ class BaseExperiment(ABC):
 
         return artifacts
 
-    def analyze(self, base_dir: str | Path = "experiments/results") -> ExperimentArtifacts:
+    def analyze(self, base_dir: str | Path | None = None) -> ExperimentArtifacts:
         artifacts = self._artifacts(base_dir)
         if not artifacts.results_path.exists():
             raise FileNotFoundError(f"Missing results file: {artifacts.results_path}")
