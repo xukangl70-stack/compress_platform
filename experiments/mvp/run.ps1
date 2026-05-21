@@ -1,0 +1,25 @@
+$ErrorActionPreference = "Stop"
+
+$Root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+$RunFile = Join-Path $Root "experiments\run.py"
+$VenvPython = Join-Path $Root ".venv\Scripts\python.exe"
+$Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
+
+$Overrides = @(
+    "exp=mvp",
+    "task=compress",
+    "data=simulink",
+    "method=tensor_ring_svd",
+    "method.mode_order=[0,2,3,1,4]",
+    "method.tr_ranks=[1,8,64,224,256,1]",
+    "data.tensor_name=channel,weights"
+)
+
+Push-Location $Root
+try {
+    & $Python $RunFile -m @Overrides
+    exit $LASTEXITCODE
+}
+finally {
+    Pop-Location
+}

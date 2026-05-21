@@ -1,10 +1,10 @@
-from typing import Any, Iterable, List, Sequence, Tuple
+from typing import Any, List, Sequence, Tuple
 
 import numpy as np
-from tensorly.tenalg.svd import svd_interface
 from tensorly.tr_tensor import TRTensor, validate_tr_rank
 
 from src.methods.base import BaseCompressMethod
+from src.methods.ops import MacCounter
 from src.tnc import TensorNetwork, TensorNetworkNode
 from src.types import Array
 from src.types import Tensor
@@ -20,13 +20,6 @@ def normalize_mode_order(mode_order: Sequence[int], ndim: int) -> Tuple[int, ...
     return order
 
 
-def inverse_mode_order(mode_order: Sequence[int]) -> Tuple[int, ...]:
-    inverse = [0] * len(mode_order)
-    for idx, value in enumerate(mode_order):
-        inverse[int(value)] = idx
-    return tuple(inverse)
-
-
 def normalize_tr_ranks(tr_ranks: Sequence[int], ndim: int) -> List[int]:
     ranks = [int(v) for v in tr_ranks]
     if len(ranks) != ndim + 1:
@@ -38,25 +31,16 @@ def normalize_tr_ranks(tr_ranks: Sequence[int], ndim: int) -> List[int]:
     return ranks
 
 
-def tensor_ring_num_params(cores: Iterable[Array]) -> int:
-    return int(sum(np.asarray(core).size for core in cores))
-
-
-def tensor_ring_ranks(cores: Sequence[Array]) -> List[int]:
-    if not cores:
-        return []
-    return [int(cores[0].shape[0])] + [int(core.shape[2]) for core in cores]
-
-
 def tensor_ring_svd_no_flip(
     tensor: Array,
     tr_ranks: Sequence[int],
     start_mode: int = 0,
     svd_method: str = "truncated_svd",
-) -> Tuple[TRCores, List[int]]:
+) -> Tuple[TRCores, List[int], int]:
     rank = validate_tr_rank(tuple(int(v) for v in tensor.shape), rank=list(int(v) for v in tr_ranks))
     n_dim = len(tensor.shape)
     unfolding = np.asarray(tensor)
+    counter = MacCounter()
 
     if start_mode:
         order = tuple(range(start_mode, n_dim)) + tuple(range(start_mode))
@@ -74,11 +58,12 @@ def tensor_ring_svd_no_flip(
             f"first matricization dimension {n_row}x{n_column}."
         )
 
-    U, S, V = svd_interface(first, n_eigenvecs=rank[0] * rank[1], method=svd_method, flip_sign=False)
+    current_rank = rank[0] * rank[1]
+    U, S, V = counter.counted_svd_interface(first, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
     factor = np.reshape(U, (tensor_size[0], rank[0], rank[1]))
     factors[0] = np.transpose(factor, (1, 0, 2))
 
-    unfolding = np.reshape(S, (-1, 1)) * V
+    unfolding = counter.counted_scale_rows(S, V)
     unfolding = np.reshape(unfolding, (rank[0], rank[1], -1))
     unfolding = np.transpose(unfolding, (1, 2, 0))
 
@@ -87,10 +72,10 @@ def tensor_ring_svd_no_flip(
         unfolding = np.reshape(unfolding, (n_row, -1))
         n_row, n_column = unfolding.shape
         current_rank = min(n_row, n_column, rank[k + 1])
-        U, S, V = svd_interface(unfolding, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
+        U, S, V = counter.counted_svd_interface(unfolding, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
         rank[k + 1] = current_rank
         factors[k] = np.reshape(U, (rank[k], tensor_size[k], rank[k + 1]))
-        unfolding = np.reshape(S, (-1, 1)) * V
+        unfolding = counter.counted_scale_rows(S, V)
 
     prev_rank = unfolding.shape[0]
     factors[-1] = np.reshape(unfolding, (prev_rank, -1, rank[0]))
@@ -99,11 +84,11 @@ def tensor_ring_svd_no_flip(
         factors = factors[-start_mode:] + factors[:-start_mode]
 
     tr_tensor = TRTensor(factors)
-    return [np.asarray(core) for core in tr_tensor.factors], list(tr_tensor.rank)
+    return [np.asarray(core) for core in tr_tensor.factors], list(tr_tensor.rank), counter.count
 
 
 class TensorRingSVDCompression(BaseCompressMethod):
-    def fit(self, data: Tensor, logcallback) -> None:
+    def fit(self, data: Tensor) -> None:
         dense = np.asarray(data.dense)
         mode_order = normalize_mode_order(self.cfg["mode_order"], dense.ndim)
         permuted = np.transpose(dense, mode_order)
@@ -111,36 +96,24 @@ class TensorRingSVDCompression(BaseCompressMethod):
         start_mode = int(self.cfg.get("start_mode", 0))
 
         self.mode_order = mode_order
-        self.inverse_order = inverse_mode_order(mode_order)
         self.original_shape = tuple(int(v) for v in dense.shape)
-        self.permuted_shape = tuple(int(v) for v in permuted.shape)
-        self.tr_ranks = tr_ranks
-        self.start_mode = start_mode
 
-        self.cores, self.ranks = tensor_ring_svd_no_flip(
+        self.cores, self.ranks, decomposition_mac_count = tensor_ring_svd_no_flip(
             permuted,
             tr_ranks=tr_ranks,
             start_mode=start_mode,
             svd_method=str(self.cfg.get("svd_method", "truncated_svd")),
         )
+        self.last_stats = {"decomposition_mac_count": int(decomposition_mac_count)}
         self.fitted = True
 
-        if logcallback is not None:
-            logcallback.addlog(
-                {
-                    "method": "tensor_ring_svd",
-                    "mode_order": list(self.mode_order),
-                    "start_mode": start_mode,
-                    "tr_ranks": list(self.ranks),
-                    "params": tensor_ring_num_params(self.cores),
-                    "note": self.cfg.get("note"),
-                }
-            )
+    def get_factors(self) -> dict[str, list[Array]]:
+        if not self.fitted:
+            raise ValueError("Model must be fitted before accessing factors.")
+        return {"cores": [np.array(core, copy=True) for core in self.cores]}
 
     def get_cores(self):
-        if not self.fitted:
-            raise ValueError("Model must be fitted before accessing cores.")
-        return [np.array(core, copy=True) for core in self.cores]
+        return self.get_factors()["cores"]
 
     def get_tensor_network(self) -> TensorNetwork:
         if not self.fitted:
@@ -163,8 +136,3 @@ class TensorRingSVDCompression(BaseCompressMethod):
             )
 
         return TensorNetwork(nodes=tuple(nodes), output_indices=output_indices)
-
-    def get_num_params(self) -> int:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before get_num_params.")
-        return tensor_ring_num_params(self.cores)

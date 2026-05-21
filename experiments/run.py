@@ -1,11 +1,46 @@
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 import hydra
 from hydra.core.hydra_config import HydraConfig
-from pathlib import Path
 from omegaconf import DictConfig
 from omegaconf import OmegaConf
+
+from experiments.conf import register_configs
 from src.utils import _dump_json
-from conf import register_configs
+
 register_configs()
+
+
+def _format_metric(value):
+    if isinstance(value, float):
+        return f"{value:.6g}"
+    return str(value)
+
+
+def _print_result_summary(cfg: DictConfig, eval_dict: dict) -> None:
+    metric_names = [
+        key
+        for key in eval_dict
+        if "cr" in key.lower()
+        or "nmse_db" in key.lower()
+        or "mac" in key.lower()
+        or "expansion" in key.lower()
+    ]
+
+    print(
+        "[result] "
+        f"exp={cfg.exp} "
+        f"data={cfg.data._name}:{cfg.data.tensor_name} "
+        f"method={cfg.method._name} "
+        f"reconstructor={cfg.reconstructor._name}"
+    )
+    for key in metric_names:
+        print(f"  {key}: {_format_metric(eval_dict[key])}")
 
 
 @hydra.main(config_path=None, config_name="config", version_base=None)
@@ -22,14 +57,12 @@ def main(cfg: DictConfig):
     full_cfg = OmegaConf.to_container(cfg, resolve=True)
 
     _dump_json(out_dir / "config.json", full_cfg)
-    _dump_json(out_dir / "results.json", {"eval": result.eval, "logs": result.logs})
+    _dump_json(out_dir / "results.json", {"eval": result.eval})
     _dump_json(
         out_dir / "analysis.json",
         {
             "summary": {
                 "num_metrics": len(result.eval),
-                "quant_enabled": bool(getattr(cfg.data, "quant_enabled", False)),
-                "bitwidth": getattr(cfg.data, "quant_bitwidth", None),
             },
             "highlight_metrics": {
                 key: value
@@ -39,7 +72,8 @@ def main(cfg: DictConfig):
         },
     )
 
-    print(result.eval)
+    _print_result_summary(cfg, result.eval)
+
 
 if __name__ == "__main__":
     main()

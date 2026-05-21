@@ -1,34 +1,30 @@
 from dataclasses import dataclass, field
 from typing import Any, List, Tuple
-from omegaconf import MISSING
+
+from hydra.conf import HydraConf, JobConf, RunDir, SweepDir
 from hydra.core.config_store import ConfigStore
-from hydra.conf import HydraConf, RunDir, SweepDir, JobConf
+from omegaconf import MISSING
 
 
-# --------- group: task ----------
 @dataclass
 class TaskCfg:
     _target_: str = MISSING
     _name: str = MISSING
     _group: str = "task"
 
+
 @dataclass
 class CompressTaskCfg(TaskCfg):
     _target_: str = "src.tasks.CompressTask"
     _name: str = "compress"
-    log_level: int = 0
-    benchmark_warmup: int = 3
-    benchmark_repeats: int = 21
 
 
-# --------- group: data ----------
 @dataclass
 class DataCfg:
     _target_: str = MISSING
     _name: str = MISSING
     _group: str = "data"
-    quant_enabled: bool = False
-    quant_bitwidth: int = 6
+
 
 @dataclass
 class SimulinkDataCfg(DataCfg):
@@ -47,23 +43,13 @@ class SimulinkDataCfg(DataCfg):
     num_sum: int = 12
     num_streams: int = 4
     alpha: float = 1e-9
-    weights_var: str = "deprecated"
-    channel_var: str = "deprecated"
 
-# --------- group: method ----------
+
 @dataclass
 class MethodCfg:
     _target_: str = MISSING
     _name: str = MISSING
     _group: str = "method"
-
-@dataclass
-class CPCompressionCfg(MethodCfg):
-    _target_: str = "src.methods.CPCompression"
-    _name: str = "cp"
-    rank: int = 2
-    init_method: str = "random"  # or "svd"
-    n_iter_max: int = 100
 
 
 @dataclass
@@ -76,17 +62,6 @@ class TensorRingSVDCompressionCfg(MethodCfg):
     svd_method: str = "truncated_svd"
 
 
-@dataclass
-class TuckerCompressionCfg(MethodCfg):
-    _target_: str = "src.methods.TuckerCompression"
-    _name: str = "tucker"
-    ranks: Tuple[int, ...] = (4, 8, 8, 4, 8)
-    init: str = "svd"
-    n_iter_max: int = 50
-    tol: float = 1e-5
-
-
-# --------- group: reconstructor ----------
 @dataclass
 class ReconstructorCfg:
     _target_: str = MISSING
@@ -101,22 +76,13 @@ class ExactReconstructorCfg(ReconstructorCfg):
 
 
 @dataclass
-class SimpleSVDReconstructorCfg(ReconstructorCfg):
-    _target_: str = "src.reconstructors.SimpleSVDReconstructor"
-    _name: str = "simple_svd"
-    partition_key: str = "tr_bond_3"
-    projector_rank: int = 128
-    svd_driver: str = "gesdd"
-
-# --------- top-level config ----------
-@dataclass
 class Config:
     defaults: List[Any] = field(default_factory=lambda: [
         {"task": "compress"},
         {"data": "simulink"},
         {"method": "tensor_ring_svd"},
         {"reconstructor": "exact_tnc"},
-        "_self_"
+        "_self_",
     ])
 
     exp: str = "manual"
@@ -124,12 +90,12 @@ class Config:
     data: DataCfg = MISSING
     method: MethodCfg = MISSING
     reconstructor: ReconstructorCfg = MISSING
-    
+
     hydra: HydraConf = field(default_factory=lambda: HydraConf(
         run=RunDir(dir="experiments/${exp}/runs/${now:%Y-%m-%d_%H-%M-%S}"),
         sweep=SweepDir(
             dir="experiments/${exp}/multirun/${now:%Y-%m-%d_%H-%M-%S}",
-            subdir="${hydra.job.num}"
+            subdir="${hydra.job.num}",
         ),
         output_subdir=".hydra",
         job=JobConf(chdir=False),
@@ -139,14 +105,12 @@ class Config:
 def register_configs():
     cs = ConfigStore.instance()
     cs.store(name="config", node=Config)
-    Cfg_list = [CompressTaskCfg,
-                SimulinkDataCfg,
-                CPCompressionCfg,
-                TensorRingSVDCompressionCfg,
-                TuckerCompressionCfg,
-                ExactReconstructorCfg,
-                SimpleSVDReconstructorCfg]
-    for cfg in Cfg_list:
+    cfg_list = [
+        CompressTaskCfg,
+        SimulinkDataCfg,
+        TensorRingSVDCompressionCfg,
+        ExactReconstructorCfg,
+    ]
+    for cfg in cfg_list:
         cs.store(group=cfg._group, name=cfg._name, node=cfg)
     cs.store(group="reconstructor", name="exact", node=ExactReconstructorCfg)
-    cs.store(group="reconstructor", name="simple_svd", node=SimpleSVDReconstructorCfg)

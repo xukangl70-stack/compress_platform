@@ -2,6 +2,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import opt_einsum as oe
+from tensorly.tenalg.svd import svd_interface
 
 from src.data.base import BaseData
 from src.types import Array
@@ -25,6 +27,22 @@ class SimulinkData(BaseData):
 
     def __init__(self, **data_cfg: Any) -> None:
         super().__init__(**data_cfg)
+        self.last_stats.update(self._build_stats())
+
+    def _build_stats(self) -> dict[str, int]:
+        if self.tensor_name != "channel":
+            return {}
+        return {
+            "ezf_mac_count": estimate_ezf_mac_count(
+                num_time=int(self._require_cfg("num_time")),
+                num_rbgs=int(self._require_cfg("num_subc")) // int(self._require_cfg("subc_per_rbg")),
+                num_users=int(self._require_cfg("num_users")),
+                num_rx=int(self._require_cfg("num_rx")),
+                num_tx=int(self._require_cfg("num_tx")),
+                num_sum=int(self._require_cfg("num_sum")),
+                num_streams=int(self._require_cfg("num_streams")),
+            )
+        }
 
     def _make_data(self) -> Array:
         tensor_name = str(self.cfg["tensor_name"])
@@ -212,3 +230,120 @@ class SimulinkData(BaseData):
         regularized_gram = h_tilde @ h_tilde.conj().T + alpha * np.eye(h_tilde.shape[0], dtype=np.complex128)
         w_mu = (h_tilde.conj().T @ np.linalg.inv(regularized_gram)).T
         return w_mu.reshape(num_users, num_streams, num_tx)
+
+
+class EZFMacCounter:
+    def __init__(self) -> None:
+        self.count = 0
+
+    def add_einsum(self, expr: str, shapes) -> None:
+        _, path_info = oe.contract_path(expr, *shapes, shapes=True, optimize=True)
+        self.count += (int(path_info.opt_cost) + 1) // 2
+
+    def counted_einsum(self, expr: str, *operands, optimize=True):
+        shapes = [np.asarray(operand).shape for operand in operands]
+        self.add_einsum(expr, shapes)
+        return np.einsum(expr, *operands, optimize=optimize)
+
+    def counted_matmul(self, left, right):
+        left_shape = np.asarray(left).shape
+        right_shape = np.asarray(right).shape
+        if left_shape[1] != right_shape[0]:
+            raise ValueError(f"Incompatible matrix multiply shapes: {left_shape} and {right_shape}")
+        self.count += int(left_shape[0] * left_shape[1] * right_shape[1])
+        return left @ right
+
+    def counted_inverse(self, matrix, *, compute: bool = True):
+        matrix = np.asarray(matrix)
+        self.count += int(matrix.shape[0] ** 3)
+        if not compute:
+            return np.empty_like(matrix)
+        return np.linalg.inv(matrix)
+
+    def counted_svd_interface(
+        self,
+        matrix,
+        *,
+        n_eigenvecs: int | None = None,
+        method: str = "truncated_svd",
+        flip_sign: bool = False,
+        **kwargs,
+    ):
+        matrix = np.asarray(matrix)
+        rank = int(n_eigenvecs) if n_eigenvecs is not None else min(matrix.shape)
+        self.count += int(matrix.shape[0] * matrix.shape[1] * rank)
+        return svd_interface(
+            matrix,
+            n_eigenvecs=n_eigenvecs,
+            method=method,
+            flip_sign=flip_sign,
+            **kwargs,
+        )
+
+
+def counted_su_precoder(
+    raw_chunk: np.ndarray,
+    h_bar: np.ndarray,
+    num_streams: int,
+    counter: EZFMacCounter,
+) -> np.ndarray:
+    covariance = counter.counted_einsum("abc,dbc->ad", raw_chunk, raw_chunk.conj())
+    _, _, vh = counter.counted_svd_interface(covariance, n_eigenvecs=min(covariance.shape), method="truncated_svd")
+    v_small = vh.conj().T
+    w_su = counter.counted_matmul(h_bar.conj().T, v_small)
+    w_i = w_su[:, :num_streams]
+    norms = np.linalg.norm(w_i, axis=0, keepdims=True)
+    norms = np.where(norms == 0.0, 1.0, norms)
+    return w_i / norms
+
+
+def counted_mu_precoder(
+    all_users_wi: list[np.ndarray],
+    alpha: float,
+    num_users: int,
+    num_streams: int,
+    num_tx: int,
+    counter: EZFMacCounter,
+    compute_inverse: bool = True,
+) -> np.ndarray:
+    w_concat = np.concatenate(all_users_wi, axis=1)
+    h_tilde = w_concat.conj().T
+    regularized_gram = counter.counted_matmul(h_tilde, h_tilde.conj().T) + alpha * np.eye(
+        h_tilde.shape[0],
+        dtype=np.complex128,
+    )
+    inverse = counter.counted_inverse(regularized_gram, compute=compute_inverse)
+    w_mu = counter.counted_matmul(h_tilde.conj().T, inverse).T
+    return w_mu.reshape(num_users, num_streams, num_tx)
+
+
+def estimate_ezf_mac_count(
+    *,
+    num_time: int,
+    num_rbgs: int,
+    num_users: int,
+    num_rx: int,
+    num_tx: int,
+    num_sum: int,
+    num_streams: int,
+) -> int:
+    counter = EZFMacCounter()
+    raw_chunk = np.ones((num_rx, num_tx, num_sum), dtype=np.complex128)
+    h_bar = np.ones((num_rx, num_tx), dtype=np.complex128)
+
+    for _ in range(int(num_time) * int(num_rbgs)):
+        all_users_wi = [
+            counted_su_precoder(raw_chunk, h_bar, num_streams, counter)
+            for _ in range(int(num_users))
+        ]
+        counted_mu_precoder(
+            all_users_wi=all_users_wi,
+            alpha=0.0,
+            num_users=num_users,
+            num_streams=num_streams,
+            num_tx=num_tx,
+            counter=counter,
+            compute_inverse=False,
+        )
+
+    return int(counter.count)

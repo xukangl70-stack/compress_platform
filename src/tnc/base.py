@@ -3,6 +3,7 @@ from string import ascii_letters
 from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
+import opt_einsum as oe
 import scipy.linalg as la
 
 from src.types import Array, Tensor
@@ -29,7 +30,7 @@ class TensorNetwork:
                 occurrences.setdefault(index, []).append((node_idx, axis))
         return occurrences
 
-    def contract(self) -> Tensor:
+    def _einsum_spec(self):
         occurrences = self._index_occurrences()
         all_indices = list(occurrences)
         if len(all_indices) > len(ascii_letters):
@@ -48,6 +49,19 @@ class TensorNetwork:
 
         output_subscript = "".join(index_map[index] for index in self.output_indices)
         expr = ",".join(subscripts) + "->" + output_subscript
+        return expr, operands
+
+    def contraction_stats(self) -> dict:
+        expr, operands = self._einsum_spec()
+        shapes = [operand.shape for operand in operands]
+        _, path_info = oe.contract_path(expr, *shapes, shapes=True, optimize=True)
+        flop_count = int(path_info.opt_cost)
+        return {
+            "reconstruction_mac_count": (flop_count + 1) // 2,
+        }
+
+    def contract(self) -> Tensor:
+        expr, operands = self._einsum_spec()
         dense = np.einsum(expr, *operands, optimize=True)
         return Tensor(shape=dense.shape, dense=np.asarray(dense))
 
