@@ -1,9 +1,10 @@
 from typing import Any, List, Sequence, Tuple
 
 import numpy as np
+from tensorly.tenalg.svd import svd_interface
 from tensorly.tr_tensor import TRTensor, validate_tr_rank
 
-from src.methods.base import BaseCompressMethod
+from src.methods.base import BaseMethod
 from src.methods.ops import MacCounter
 from src.types import Array
 from src.types import Tensor
@@ -31,64 +32,93 @@ def normalize_tr_ranks(tr_ranks: Sequence[int], ndim: int) -> List[int]:
     return ranks
 
 
-def tensor_ring_svd_no_flip(
-    tensor: Array,
-    tr_ranks: Sequence[int],
-    start_mode: int = 0,
-    svd_method: str = "truncated_svd",
-) -> Tuple[TRCores, List[int], int]:
-    rank = validate_tr_rank(tuple(int(v) for v in tensor.shape), rank=list(int(v) for v in tr_ranks))
-    n_dim = len(tensor.shape)
-    unfolding = np.asarray(tensor)
-    counter = MacCounter()
-
-    if start_mode:
-        order = tuple(range(start_mode, n_dim)) + tuple(range(start_mode))
-        unfolding = np.transpose(unfolding, order)
-        rank = rank[start_mode:] + rank[:start_mode]
-
-    tensor_size = unfolding.shape
-    factors: TRCores = [None] * n_dim  # type: ignore[assignment]
-
-    first = np.reshape(unfolding, (tensor_size[0], -1))
-    n_row, n_column = first.shape
-    if rank[0] * rank[1] > min(n_row, n_column):
-        raise ValueError(
-            f"rank[{start_mode}] * rank[{(start_mode + 1) % n_dim}] = {rank[0] * rank[1]} is larger than "
-            f"first matricization dimension {n_row}x{n_column}."
+class TensorRingSVDOps(MacCounter):
+    def svd_interface(
+        self,
+        matrix: Array,
+        *,
+        n_eigenvecs: int | None = None,
+        method: str = "truncated_svd",
+        **kwargs,
+    ):
+        matrix = np.asarray(matrix)
+        rank = int(n_eigenvecs) if n_eigenvecs is not None else min(matrix.shape)
+        self.add(int(matrix.shape[0] * matrix.shape[1] * rank))
+        return svd_interface(
+            matrix,
+            n_eigenvecs=n_eigenvecs,
+            method=method,
+            # Tensor-ring SVD absorbs S into V; sign flipping U/V independently breaks reconstruction.
+            flip_sign=False,
+            **kwargs,
         )
 
-    current_rank = rank[0] * rank[1]
-    U, S, V = counter.svd_interface(first, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
-    factor = np.reshape(U, (tensor_size[0], rank[0], rank[1]))
-    factors[0] = np.transpose(factor, (1, 0, 2))
+    def scale_rows(self, values: Array, matrix: Array) -> Array:
+        values = np.asarray(values)
+        matrix = np.asarray(matrix)
+        self.add(values.size * matrix.shape[1])
+        return np.reshape(values, (-1, 1)) * matrix
 
-    unfolding = counter.scale_rows(S, V)
-    unfolding = np.reshape(unfolding, (rank[0], rank[1], -1))
-    unfolding = np.transpose(unfolding, (1, 2, 0))
+    def tensor_ring_svd(
+        self,
+        tensor: Array,
+        tr_ranks: Sequence[int],
+        start_mode: int = 0,
+        svd_method: str = "truncated_svd",
+    ) -> Tuple[TRCores, List[int]]:
+        rank = validate_tr_rank(tuple(int(v) for v in tensor.shape), rank=list(int(v) for v in tr_ranks))
+        n_dim = len(tensor.shape)
+        unfolding = np.asarray(tensor)
 
-    for k in range(1, n_dim - 1):
-        n_row = int(rank[k] * tensor_size[k])
-        unfolding = np.reshape(unfolding, (n_row, -1))
-        n_row, n_column = unfolding.shape
-        current_rank = min(n_row, n_column, rank[k + 1])
-        U, S, V = counter.svd_interface(unfolding, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
-        rank[k + 1] = current_rank
-        factors[k] = np.reshape(U, (rank[k], tensor_size[k], rank[k + 1]))
-        unfolding = counter.scale_rows(S, V)
+        if start_mode:
+            order = tuple(range(start_mode, n_dim)) + tuple(range(start_mode))
+            unfolding = np.transpose(unfolding, order)
+            rank = rank[start_mode:] + rank[:start_mode]
 
-    prev_rank = unfolding.shape[0]
-    factors[-1] = np.reshape(unfolding, (prev_rank, -1, rank[0]))
+        tensor_size = unfolding.shape
+        factors: TRCores = [None] * n_dim  # type: ignore[assignment]
 
-    if start_mode:
-        factors = factors[-start_mode:] + factors[:-start_mode]
+        first = np.reshape(unfolding, (tensor_size[0], -1))
+        n_row, n_column = first.shape
+        if rank[0] * rank[1] > min(n_row, n_column):
+            raise ValueError(
+                f"rank[{start_mode}] * rank[{(start_mode + 1) % n_dim}] = {rank[0] * rank[1]} is larger than "
+                f"first matricization dimension {n_row}x{n_column}."
+            )
 
-    tr_tensor = TRTensor(factors)
-    return [np.asarray(core) for core in tr_tensor.factors], list(tr_tensor.rank), counter.count
+        current_rank = rank[0] * rank[1]
+        U, S, V = self.svd_interface(first, n_eigenvecs=current_rank, method=svd_method)
+        factor = np.reshape(U, (tensor_size[0], rank[0], rank[1]))
+        factors[0] = np.transpose(factor, (1, 0, 2))
+
+        unfolding = self.scale_rows(S, V)
+        unfolding = np.reshape(unfolding, (rank[0], rank[1], -1))
+        unfolding = np.transpose(unfolding, (1, 2, 0))
+
+        for k in range(1, n_dim - 1):
+            n_row = int(rank[k] * tensor_size[k])
+            unfolding = np.reshape(unfolding, (n_row, -1))
+            n_row, n_column = unfolding.shape
+            current_rank = min(n_row, n_column, rank[k + 1])
+            U, S, V = self.svd_interface(unfolding, n_eigenvecs=current_rank, method=svd_method)
+            rank[k + 1] = current_rank
+            factors[k] = np.reshape(U, (rank[k], tensor_size[k], rank[k + 1]))
+            unfolding = self.scale_rows(S, V)
+
+        prev_rank = unfolding.shape[0]
+        factors[-1] = np.reshape(unfolding, (prev_rank, -1, rank[0]))
+
+        if start_mode:
+            factors = factors[-start_mode:] + factors[:-start_mode]
+
+        tr_tensor = TRTensor(factors)
+        return [np.asarray(core) for core in tr_tensor.factors], list(tr_tensor.rank)
 
 
-class TensorRingSVDCompression(BaseCompressMethod):
-    def fit(self, data: Tensor) -> None:
+class TensorRingSVDCompression(BaseMethod):
+    ops_cls = TensorRingSVDOps
+
+    def _fit(self, data: Tensor) -> None:
         dense = np.asarray(data.dense)
         mode_order = normalize_mode_order(self.cfg["mode_order"], dense.ndim)
         permuted = np.transpose(dense, mode_order)
@@ -98,14 +128,12 @@ class TensorRingSVDCompression(BaseCompressMethod):
         self.mode_order = mode_order
         self.original_shape = tuple(int(v) for v in dense.shape)
 
-        self.cores, self.ranks, decomposition_mac_count = tensor_ring_svd_no_flip(
+        self.cores, self.ranks = self.ops.tensor_ring_svd(
             permuted,
             tr_ranks=tr_ranks,
             start_mode=start_mode,
             svd_method=str(self.cfg.get("svd_method", "truncated_svd")),
         )
-        self.last_stats = {"decomposition_mac_count": int(decomposition_mac_count)}
-        self.fitted = True
 
     def get_factors(self) -> dict[str, list[Array]]:
         if not self.fitted:

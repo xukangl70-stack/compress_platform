@@ -1,16 +1,15 @@
 from abc import ABC, abstractmethod
 from src.types import Result
-from typing import Optional
-from src.data.base import BaseData
-from src.methods.base import BaseCompressMethod
+from typing import Any, Optional
+from src.methods.base import BaseMethod
 from src.reconstructors.base import BaseReconstructor
 
 
 class BaseTask(ABC):
 
     def __init__(self) -> None:
-        self.method: Optional[BaseCompressMethod] = None
-        self.dataset: Optional[BaseData] = None
+        self.method: Optional[BaseMethod] = None
+        self.dataset: Optional[Any] = None
         self.reconstructor: Optional[BaseReconstructor] = None
 
     @abstractmethod

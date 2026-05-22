@@ -4,7 +4,7 @@
 
 ## 1. MVP 做了什么
 
-当前 MVP 使用 Simulink 信道数据，分别对两个张量做压缩实验：
+当前 MVP 使用 channel/weights 数据，分别对两个张量做压缩实验：
 
 - `channel`
 - `weights`
@@ -26,7 +26,7 @@ experiments/run.py -m
 ```text
 exp=mvp
 task=compress
-data=simulink
+data=data
 method=tensor_ring_svd
 method.mode_order=[0,2,3,1,4]
 method.tr_ranks=[1,8,64,224,256,1]
@@ -69,7 +69,7 @@ experiments/conf.py
 对应 dataclass 是：
 
 ```python
-class SimulinkDataCfg(DataCfg):
+class DataConfig(DataCfg):
     ...
 ```
 
@@ -85,7 +85,7 @@ powershell -ExecutionPolicy Bypass -File experiments\mvp\run.ps1
 
 ```text
 [HYDRA] Launching 2 jobs locally
-[result] exp=mvp data=simulink:channel method=tensor_ring_svd reconstructor=exact_tnc
+[result] exp=mvp data=data:channel method=tensor_ring_svd reconstructor=exact
   channel_CR: ...
   channel_NMSE_dB: ...
   ezf_mac_count: ...
@@ -93,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File experiments\mvp\run.ps1
   reconstruction_mac_count: ...
   calculation_expansion_ratio: ...
 
-[result] exp=mvp data=simulink:weights method=tensor_ring_svd reconstructor=exact_tnc
+[result] exp=mvp data=data:weights method=tensor_ring_svd reconstructor=exact
   weights_CR: ...
   weights_NMSE_dB: ...
   decomposition_mac_count: ...
@@ -116,12 +116,10 @@ experiments/mvp/multirun/<timestamp>/<job_id>/
 ```text
 eval.json
 config.json
-results.json
-analysis.json
 .hydra/
 ```
 
-主要看 `eval.json` 即可。
+主要看 `eval.json` 即可，`config.json` 记录本次运行配置。
 
 ## 4. 一次实验的完整流程
 
@@ -141,7 +139,7 @@ Hydra 配置
   -> instantiate reconstructor
   -> task.setup(...)
   -> task.run()
-  -> 保存 eval/config/results/analysis
+  -> 保存 eval/config
 ```
 
 ### 4.1 数据阶段
@@ -149,15 +147,15 @@ Hydra 配置
 数据类为：
 
 ```text
-src.data.SimulinkData
+src.data.Data
 ```
 
 它负责：
 
 1. 读取缓存或原始 MATLAB 文件。
 2. 得到 `channel` 和 `weights` 张量。
-3. 对 `channel` 预先计算 `ezf_mac_count`。
-4. 通过 `get(split)` 向任务返回 `Tensor`。
+3. 构建 `weights` 时同步统计 `ezf_mac_count`。
+4. 通过 `get_data()` 向任务返回 `Tensor`。
 
 数据输出的 `Tensor` 包含：
 
@@ -179,27 +177,13 @@ src.methods.TensorRingSVDCompression
 method.fit(data_fit)
 ```
 
-method 在 `fit()` 中完成压缩/分解，并记录：
+method 的 `fit()` 由基类负责，它会调用子类 `_fit()`，并自动记录：
 
 ```python
-self.last_stats = {
-    "decomposition_mac_count": ...
-}
+self.last_stats["decomposition_mac_count"]
 ```
 
-如果你新增 method，分解阶段的乘加计算应使用：
-
-```python
-from src.methods.ops import MacCounter
-```
-
-例如：
-
-```python
-counter = MacCounter()
-U, S, V = counter.svd_interface(matrix, n_eigenvecs=rank)
-self.last_stats = {"decomposition_mac_count": counter.count}
-```
+如果你新增 method，分解阶段的通用乘加计算应使用 `self.ops` 提供的带统计算子；方法独有操作建议在对应 method 文件中定义专属 `Ops(MacCounter)` 子类，并在 method 类上声明 `ops_cls`。如果不声明，基类会使用默认 `MacCounter`。
 
 ### 4.3 重建阶段
 
@@ -244,7 +228,7 @@ src.tasks.CompressTask
 - method stats，例如 `decomposition_mac_count`
 - reconstructor stats，例如 `reconstruction_mac_count`
 
-如果存在 `ezf_mac_count`，还会计算：
+当当前张量是 `channel` 时，还会使用 `ezf_mac_count` 计算：
 
 $$
 \texttt{calculation\_expansion\_ratio}
@@ -281,13 +265,13 @@ src/methods/my_method.py
 新方法需要继承：
 
 ```python
-BaseCompressMethod
+BaseMethod
 ```
 
 至少实现：
 
 ```python
-def fit(self, data: Tensor) -> None
+def _fit(self, data: Tensor) -> None
 def get_factors(self) -> Mapping[str, Any]
 def get_tensor_network(self) -> TensorNetwork
 ```
@@ -297,22 +281,26 @@ def get_tensor_network(self) -> TensorNetwork
 ```python
 from typing import Any, Mapping
 
-from src.methods.base import BaseCompressMethod
+from src.methods.base import BaseMethod
 from src.methods.ops import MacCounter
 from src.types import Tensor
 from src.types import TensorNetwork
 
 
-class MyCompression(BaseCompressMethod):
-    def fit(self, data: Tensor) -> None:
-        counter = MacCounter()
+class MyCompressionOps(MacCounter):
+    def special_op(self, value):
+        self.add(...)
+        return ...
 
+
+class MyCompression(BaseMethod):
+    ops_cls = MyCompressionOps
+
+    def _fit(self, data: Tensor) -> None:
         # TODO: 在这里实现分解逻辑
-        # 需要计入 MAC 的操作通过 counter 提供的算子执行
+        # 需要计入 MAC 的通用操作通过 self.ops 提供的算子执行
 
         self.factors = ...
-        self.last_stats = {"decomposition_mac_count": counter.count}
-        self.fitted = True
 
     def get_factors(self) -> Mapping[str, Any]:
         if not self.fitted:
@@ -424,8 +412,9 @@ experiments/mvp/multirun/<timestamp>/<job_id>/eval.json
 新增 method 后，请确认：
 
 - `fit(data)` 能正常运行。
-- `fit(data)` 设置了 `self.fitted = True`。
-- `fit(data)` 设置了 `self.last_stats["decomposition_mac_count"]`。
+- 子类实现 `_fit(data)`，不要覆写 `fit(data)`。
+- `_fit(data)` 中需要计入 MAC 的操作使用 `self.ops`；方法独有操作通过专属 `Ops(MacCounter)` 子类补充，并在 method 类上声明 `ops_cls`。
+- 基类会自动设置 `self.fitted = True` 和 `self.last_stats["decomposition_mac_count"]`。
 - `get_factors()` 返回字典，且包含所有分解因子。
 - `get_tensor_network()` 返回合法的 `TensorNetwork`。
 - `get_num_params()` 不需要子类实现。
@@ -456,15 +445,9 @@ Error locating target 'src.methods.XXX'
 
 父类只会统计 `get_factors()` 返回内容中的数组。
 
-### 没有 decomposition_mac_count
+### decomposition_mac_count 为 0
 
-检查 `fit()` 中是否设置：
-
-```python
-self.last_stats = {"decomposition_mac_count": counter.count}
-```
-
-并确认分解操作使用了 `MacCounter` 中带 MAC 统计的算子。
+检查 `_fit()` 中需要计入 MAC 的操作是否使用了 `self.ops`，以及 method 如果有专属 ops，是否声明了 `ops_cls`。
 
 ### 重建 shape 不一致
 

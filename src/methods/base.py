@@ -1,13 +1,20 @@
 from abc import ABC, abstractmethod
 from typing import Any, Mapping
+from src.methods.ops import MacCounter
 from src.types import Tensor, TensorNetwork
 import numpy as np
 
 class BaseMethod(ABC):
+
     def __init__(self, **method_cfg: Any) -> None:
         self.cfg = method_cfg
         self.fitted = False
         self.last_stats: dict[str, Any] = {}
+        self.ops = self._make_ops()
+
+    def _make_ops(self) -> MacCounter:
+        ops_cls = getattr(type(self), "ops_cls", MacCounter)
+        return ops_cls()
 
     @abstractmethod
     def get_tensor_network(self) -> TensorNetwork:
@@ -15,6 +22,17 @@ class BaseMethod(ABC):
     
     @abstractmethod
     def get_factors(self) -> Mapping[str, Any]:
+        raise NotImplementedError
+
+    def fit(self, data: Tensor) -> None:
+        self.ops = self._make_ops()
+        self.last_stats = {}
+        self._fit(data)
+        self.last_stats["decomposition_mac_count"] = int(self.ops.count)
+        self.fitted = True
+
+    @abstractmethod
+    def _fit(self, data: Tensor) -> None:
         raise NotImplementedError
 
     def _iter_factor_arrays(self):
@@ -37,24 +55,3 @@ class BaseMethod(ABC):
 
     def reconstruct(self) -> Tensor:
         return self.get_tensor_network().contract()
-
-    def get_storage_stats(self) -> dict[str, Any]:
-        num_params = int(self.get_num_params())
-        bits_per_param = 64
-        for sample in self._iter_factor_arrays():
-            bits_per_param = int(sample.dtype.itemsize * 8)
-            break
-
-        param_bits = int(num_params * bits_per_param)
-        return {
-            "float_param_count": num_params,
-            "param_bits": param_bits,
-            "effective_storage_bits": param_bits,
-        }
-
-
-class BaseCompressMethod(BaseMethod):
-
-    @abstractmethod
-    def fit(self, data: Tensor) -> None:
-        raise NotImplementedError

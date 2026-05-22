@@ -3,13 +3,12 @@ from typing import Any, List, Tuple
 
 from hydra.conf import HydraConf, JobConf, RunDir, SweepDir
 from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING
 
 
 @dataclass
 class TaskCfg:
-    _target_: str = MISSING
-    _name: str = MISSING
+    _target_: str = ""
+    _name: str = ""
     _group: str = "task"
 
 
@@ -21,15 +20,15 @@ class CompressTaskCfg(TaskCfg):
 
 @dataclass
 class DataCfg:
-    _target_: str = MISSING
-    _name: str = MISSING
+    _target_: str = ""
+    _name: str = ""
     _group: str = "data"
 
 
 @dataclass
-class SimulinkDataCfg(DataCfg):
-    _target_: str = "src.data.SimulinkData"
-    _name: str = "simulink"
+class DataConfig(DataCfg):
+    _target_: str = "src.data.Data"
+    _name: str = "data"
     path: str = "data/5GNR_CDLC_Cell0_256T4R_16UE_15kHzSCS_363nsDS.mat"
     cache_path: str = "data/preprocessed_tensors.npz"
     use_cache: bool = True
@@ -47,8 +46,8 @@ class SimulinkDataCfg(DataCfg):
 
 @dataclass
 class MethodCfg:
-    _target_: str = MISSING
-    _name: str = MISSING
+    _target_: str = ""
+    _name: str = ""
     _group: str = "method"
 
 
@@ -64,32 +63,32 @@ class TensorRingSVDCompressionCfg(MethodCfg):
 
 @dataclass
 class ReconstructorCfg:
-    _target_: str = MISSING
-    _name: str = MISSING
+    _target_: str = ""
+    _name: str = ""
     _group: str = "reconstructor"
 
 
 @dataclass
 class ExactReconstructorCfg(ReconstructorCfg):
     _target_: str = "src.reconstructors.ExactTNCReconstructor"
-    _name: str = "exact_tnc"
+    _name: str = "exact"
 
 
 @dataclass
 class Config:
     defaults: List[Any] = field(default_factory=lambda: [
-        {"task": "compress"},
-        {"data": "simulink"},
-        {"method": "tensor_ring_svd"},
-        {"reconstructor": "exact_tnc"},
         "_self_",
+        {"task": "compress"},
+        {"data": "data"},
+        {"method": "tensor_ring_svd"},
+        {"reconstructor": "exact"},
     ])
 
-    exp: str = "manual"
-    task: TaskCfg = MISSING
-    data: DataCfg = MISSING
-    method: MethodCfg = MISSING
-    reconstructor: ReconstructorCfg = MISSING
+    exp: str = "mvp"
+    task: TaskCfg = field(default_factory=CompressTaskCfg)
+    data: DataCfg = field(default_factory=DataConfig)
+    method: MethodCfg = field(default_factory=TensorRingSVDCompressionCfg)
+    reconstructor: ReconstructorCfg = field(default_factory=ExactReconstructorCfg)
 
     hydra: HydraConf = field(default_factory=lambda: HydraConf(
         run=RunDir(dir="experiments/${exp}/runs/${now:%Y-%m-%d_%H-%M-%S}"),
@@ -107,10 +106,9 @@ def register_configs():
     cs.store(name="config", node=Config)
     cfg_list = [
         CompressTaskCfg,
-        SimulinkDataCfg,
+        DataConfig,
         TensorRingSVDCompressionCfg,
         ExactReconstructorCfg,
     ]
     for cfg in cfg_list:
         cs.store(group=cfg._group, name=cfg._name, node=cfg)
-    cs.store(group="reconstructor", name="exact", node=ExactReconstructorCfg)

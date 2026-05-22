@@ -1,3 +1,3 @@
-from .simulink import SimulinkData
+from .data import Data
 
-__all__ = ["SimulinkData"]
+__all__ = ["Data"]

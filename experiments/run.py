@@ -19,31 +19,68 @@ from src.utils import _dump_json
 register_configs()
 
 
-def _format_metric(value):
+def _format_value(value):
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return f"{value:,}"
     if isinstance(value, float):
         return f"{value:.6g}"
     return str(value)
 
 
-def _print_result_summary(cfg: DictConfig, eval_dict: dict) -> None:
-    metric_names = [
-        key
-        for key in eval_dict
-        if "cr" in key.lower()
-        or "nmse_db" in key.lower()
-        or "mac" in key.lower()
-        or "expansion" in key.lower()
+def _print_rows(title: str, rows: list[tuple[str, object]]) -> None:
+    if not rows:
+        return
+    width = max(len(name) for name, _ in rows)
+    print(title)
+    for name, value in rows:
+        print(f"  {name:<{width}}  {_format_value(value)}")
+
+
+def _ordered_existing(eval_dict: dict, keys: list[str]) -> list[tuple[str, object]]:
+    return [(key, eval_dict[key]) for key in keys if key in eval_dict]
+
+
+def _print_result_summary(cfg: DictConfig, eval_dict: dict, out_dir: Path) -> None:
+    tensor_name = cfg.data.tensor_name
+    metric_rows = _ordered_existing(
+        eval_dict,
+        [
+            f"{tensor_name}_CR",
+            f"{tensor_name}_RMSE",
+            f"{tensor_name}_NMSE",
+            f"{tensor_name}_NMSE_dB",
+        ],
+    )
+    compute_keys = [
+        "decomposition_mac_count",
+        "reconstruction_mac_count",
     ]
+    if tensor_name == "channel":
+        compute_keys = [
+            "ezf_mac_count",
+            *compute_keys,
+            "calculation_expansion_ratio",
+        ]
+    compute_rows = _ordered_existing(eval_dict, compute_keys)
 
     print(
-        "[result] "
-        f"exp={cfg.exp} "
-        f"data={cfg.data._name}:{cfg.data.tensor_name} "
-        f"method={cfg.method._name} "
-        f"reconstructor={cfg.reconstructor._name}"
+        "\n"
+        f"[result] {cfg.exp} / {cfg.data._name}:{tensor_name}\n"
+        f"{'-' * 72}"
     )
-    for key in metric_names:
-        print(f"  {key}: {_format_metric(eval_dict[key])}")
+    _print_rows(
+        "Config",
+        [
+            ("method", cfg.method._name),
+            ("reconstructor", cfg.reconstructor._name),
+            ("output", out_dir),
+        ],
+    )
+    _print_rows("Metrics", metric_rows)
+    _print_rows("Compute", compute_rows)
+    print(f"{'-' * 72}\n")
 
 
 @hydra.main(config_path=None, config_name="config", version_base=None)
@@ -60,22 +97,8 @@ def main(cfg: DictConfig):
     full_cfg = OmegaConf.to_container(cfg, resolve=True)
 
     _dump_json(out_dir / "config.json", full_cfg)
-    _dump_json(out_dir / "results.json", {"eval": result.eval})
-    _dump_json(
-        out_dir / "analysis.json",
-        {
-            "summary": {
-                "num_metrics": len(result.eval),
-            },
-            "highlight_metrics": {
-                key: value
-                for key, value in result.eval.items()
-                if "nmse" in key.lower() or "compression" in key.lower() or "cr" in key.lower()
-            },
-        },
-    )
 
-    _print_result_summary(cfg, result.eval)
+    _print_result_summary(cfg, result.eval, out_dir)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ htmlcov/
 venv/
 env/
 
-data/
+/data/
 
 build/
 dist/

@@ -1,6 +1,6 @@
 # 数据处理与 EZF MAC 统计说明
 
-本文档说明 `SimulinkData` 如何从原始信道文件得到 `channel` 和 `weights` 张量，以及 `ezf_mac_count` 统计了哪些计算。
+本文档说明 `Data` 如何从原始信道文件得到 `channel` 和 `weights` 张量，以及 `ezf_mac_count` 统计了哪些计算。
 
 ## 原始数据
 

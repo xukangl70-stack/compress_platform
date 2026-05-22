@@ -8,21 +8,21 @@
 
 数据模块负责加载张量，并以 `Tensor` 的形式提供给任务。
 
-- `BaseData` 定义了 `get(split)`、`get_name()`、`get_size()` 和 `get_stats()`。
-- `SimulinkData` 负责加载 Simulink 数据，可以从缓存加载，也可以从原始 MATLAB 文件预处理。
+- `Data` 负责加载数据，可以从缓存加载，也可以从原始 MATLAB 文件预处理。
+- 数据对象提供 `get_data()`、`get_name()`、`get_size()` 和 `get_stats()`。
 - 当前支持的张量名：
   - `channel`：形状为 `(time, rbg, user, rx, tx)`
   - `weights`：形状为 `(time, rbg, user, stream, tx)`
-- 和数据集语义相关的统计量放在数据层，例如 `ezf_mac_count`，通过 `get_stats()` 返回。
+- 和数据集语义相关的统计量放在数据层，例如构建 `weights` 时同步统计的 `ezf_mac_count`，通过 `get_stats()` 返回。
 
 ### `src.methods`
 
 方法模块实现压缩/分解算法。这是新增算法时最主要的扩展点。
 
-每个压缩方法都应该继承 `BaseCompressMethod`，并实现：
+每个压缩方法都应该继承 `BaseMethod`，并实现：
 
 ```python
-def fit(self, data: Tensor) -> None
+def _fit(self, data: Tensor) -> None
 def get_tensor_network(self) -> TensorNetwork
 def get_factors(self) -> Mapping[str, Any]
 ```
@@ -30,22 +30,14 @@ def get_factors(self) -> Mapping[str, Any]
 `BaseMethod` 已经自动提供：
 
 - `get_num_params()`：递归统计 `get_factors()` 返回的所有数组元素数量
-- `get_storage_stats()`：基于因子数组估算存储开销
 - `reconstruct()`：通过张量网络 contraction 重建
 
-压缩方法需要在 `fit()` 里记录分解阶段计算量：
+`BaseMethod.fit()` 会自动重置计数器、调用子类 `_fit()`，并写入 `last_stats["decomposition_mac_count"]` 和 `fitted=True`。
+
+分解过程中涉及乘加计算的操作，应尽量使用 `self.ops` 提供的支持 MAC 统计的基础算子。例如：
 
 ```python
-self.last_stats = {"decomposition_mac_count": ...}
-```
-
-分解过程中涉及乘加计算的操作，应尽量使用 `src.methods.ops.MacCounter` 提供的支持 MAC 统计的算子。例如：
-
-```python
-counter = MacCounter()
-U, S, V = counter.svd_interface(matrix, n_eigenvecs=rank)
-product = counter.matmul(left, right)
-self.last_stats = {"decomposition_mac_count": counter.count}
+product = self.ops.matmul(left, right)
 ```
 
 ### `src.methods.ops`
@@ -54,11 +46,10 @@ self.last_stats = {"decomposition_mac_count": counter.count}
 
 当前支持：
 
-- `svd_interface`
 - `matmul`
-- `scale_rows`
+- `add`
 
-新增压缩方法时，如果分解阶段有需要计入 `decomposition_mac_count` 的乘加运算，应优先使用这里带 MAC 统计的算子。
+新增压缩方法时，通用操作优先使用这里带 MAC 统计的算子。方法独有的操作应在对应 method 文件中定义专属 `Ops(MacCounter)` 子类，并在 method 类上声明 `ops_cls`；如果不声明，基类会使用默认 `MacCounter`。
 
 ### `src.types` 中的 TensorNetwork
 
@@ -86,7 +77,7 @@ self.last_stats = {"decomposition_mac_count": counter.count}
 3. 通过配置的 reconstructor 重建。
 4. 计算压缩率和误差指标。
 5. 合并 data、method、reconstructor 的统计量。
-6. 如果存在 `ezf_mac_count`，计算 `calculation_expansion_ratio`。
+6. 当当前张量是 `channel` 时，使用 `ezf_mac_count` 计算 `calculation_expansion_ratio`。
 
 任务层应保持通用。数据集相关逻辑放在 `src.data`；方法相关逻辑放在 `src.methods`。
 
