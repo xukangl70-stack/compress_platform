@@ -5,9 +5,9 @@ from tensorly.tr_tensor import TRTensor, validate_tr_rank
 
 from src.methods.base import BaseCompressMethod
 from src.methods.ops import MacCounter
-from src.tnc import TensorNetwork, TensorNetworkNode
 from src.types import Array
 from src.types import Tensor
+from src.types import TensorNetwork, TensorNetworkNode
 
 
 TRCores = List[Array]

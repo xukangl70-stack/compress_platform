@@ -60,13 +60,13 @@ self.last_stats = {"decomposition_mac_count": counter.count}
 
 新增压缩方法时，如果分解阶段有需要计入 `decomposition_mac_count` 的乘加运算，应优先使用这里的 counted ops。
 
-### `src.tnc`
+### `src.types` 中的 TensorNetwork
 
-张量网络模块负责描述压缩因子如何 contraction 回稠密张量。
+`TensorNetwork` 相关类型现在定义在 `src.types` 中，用于描述压缩因子如何 contraction 回稠密张量。
 
 - `TensorNetworkNode` 表示一个节点张量和它的符号索引。
 - `TensorNetwork` 根据节点构造 einsum 表达式。
-- 重建阶段的 MAC 统计在 `TensorNetwork.contraction_stats()` 中本地完成，使用 `opt_einsum.contract_path` 估算 contraction cost。
+- 重建阶段的 MAC 统计在 `TensorNetwork.contraction_stats()` 中完成，使用 `opt_einsum.contract_path` 估算 contraction cost。
 
 ### `src.reconstructors`
 

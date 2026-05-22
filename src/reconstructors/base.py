@@ -2,7 +2,7 @@ from abc import ABC
 from typing import Any
 
 from src.methods.base import BaseMethod
-from src.tnc import TensorNetwork
+from src.types import TensorNetwork
 
 
 class BaseReconstructor(ABC):

@@ -1,7 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Any, Mapping
-from src.tnc import TensorNetwork
-from src.types import Tensor
+from src.types import Tensor, TensorNetwork
 import numpy as np
 
 class BaseMethod(ABC):
