@@ -197,7 +197,7 @@ from src.methods.ops import MacCounter
 
 ```python
 counter = MacCounter()
-U, S, V = counter.counted_svd_interface(matrix, n_eigenvecs=rank)
+U, S, V = counter.svd_interface(matrix, n_eigenvecs=rank)
 self.last_stats = {"decomposition_mac_count": counter.count}
 ```
 
@@ -308,7 +308,7 @@ class MyCompression(BaseCompressMethod):
         counter = MacCounter()
 
         # TODO: 在这里实现分解逻辑
-        # 需要计入 MAC 的操作用 counter.counted_* 包装
+        # 需要计入 MAC 的操作通过 counter 提供的算子执行
 
         self.factors = ...
         self.last_stats = {"decomposition_mac_count": counter.count}
@@ -464,7 +464,7 @@ Error locating target 'src.methods.XXX'
 self.last_stats = {"decomposition_mac_count": counter.count}
 ```
 
-并确认分解操作使用了 `MacCounter` 的 counted ops。
+并确认分解操作使用了 `MacCounter` 中带 MAC 统计的算子。
 
 ### 重建 shape 不一致
 

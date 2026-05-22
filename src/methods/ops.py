@@ -44,17 +44,17 @@ class MacCounter:
     def add_matmul(self, left_shape: Sequence[int], right_shape: Sequence[int]) -> None:
         self.add(_matmul_mac_count(left_shape, right_shape))
 
-    def counted_matmul(self, left, right):
+    def matmul(self, left, right):
         self.add_matmul(np.asarray(left).shape, np.asarray(right).shape)
         return left @ right
 
-    def counted_scale_rows(self, values, matrix):
+    def scale_rows(self, values, matrix):
         values = np.asarray(values)
         matrix = np.asarray(matrix)
         self.add_scale_rows(values.size, matrix.shape[1])
         return np.reshape(values, (-1, 1)) * matrix
 
-    def counted_svd_interface(
+    def svd_interface(
         self,
         matrix,
         *,

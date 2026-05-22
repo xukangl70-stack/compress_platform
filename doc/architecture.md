@@ -43,8 +43,8 @@ self.last_stats = {"decomposition_mac_count": ...}
 
 ```python
 counter = MacCounter()
-U, S, V = counter.counted_svd_interface(matrix, n_eigenvecs=rank)
-product = counter.counted_matmul(left, right)
+U, S, V = counter.svd_interface(matrix, n_eigenvecs=rank)
+product = counter.matmul(left, right)
 self.last_stats = {"decomposition_mac_count": counter.count}
 ```
 
@@ -54,11 +54,11 @@ self.last_stats = {"decomposition_mac_count": counter.count}
 
 当前支持：
 
-- `counted_svd_interface`
-- `counted_matmul`
-- `counted_scale_rows`
+- `svd_interface`
+- `matmul`
+- `scale_rows`
 
-新增压缩方法时，如果分解阶段有需要计入 `decomposition_mac_count` 的乘加运算，应优先使用这里的 counted ops。
+新增压缩方法时，如果分解阶段有需要计入 `decomposition_mac_count` 的乘加运算，应优先使用这里带 MAC 统计的算子。
 
 ### `src.types` 中的 TensorNetwork
 

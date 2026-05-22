@@ -59,11 +59,11 @@ def tensor_ring_svd_no_flip(
         )
 
     current_rank = rank[0] * rank[1]
-    U, S, V = counter.counted_svd_interface(first, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
+    U, S, V = counter.svd_interface(first, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
     factor = np.reshape(U, (tensor_size[0], rank[0], rank[1]))
     factors[0] = np.transpose(factor, (1, 0, 2))
 
-    unfolding = counter.counted_scale_rows(S, V)
+    unfolding = counter.scale_rows(S, V)
     unfolding = np.reshape(unfolding, (rank[0], rank[1], -1))
     unfolding = np.transpose(unfolding, (1, 2, 0))
 
@@ -72,10 +72,10 @@ def tensor_ring_svd_no_flip(
         unfolding = np.reshape(unfolding, (n_row, -1))
         n_row, n_column = unfolding.shape
         current_rank = min(n_row, n_column, rank[k + 1])
-        U, S, V = counter.counted_svd_interface(unfolding, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
+        U, S, V = counter.svd_interface(unfolding, n_eigenvecs=current_rank, method=svd_method, flip_sign=False)
         rank[k + 1] = current_rank
         factors[k] = np.reshape(U, (rank[k], tensor_size[k], rank[k + 1]))
-        unfolding = counter.counted_scale_rows(S, V)
+        unfolding = counter.scale_rows(S, V)
 
     prev_rank = unfolding.shape[0]
     factors[-1] = np.reshape(unfolding, (prev_rank, -1, rank[0]))
