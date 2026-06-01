@@ -94,17 +94,26 @@ class CompressTask(BaseTask):
     def evaluate(self) -> dict:
         if self.method is None or self.dataset is None or self.reconstructor is None:
             raise ValueError("Method, data, and reconstructor must be set before evaluation.")
+
         data = self.dataset.get_data()
         size = self.dataset.get_size()
         tensor_name = self.dataset.get_name()
 
         reconstructor = self.reconstructor
+
+        # TN reconstructor output (dense view)
         rec = reconstructor.reconstruct(self.method)
         data_dense = np.asarray(data.dense)
+
         if hasattr(rec, "dense"):
             rec_dense = np.asarray(rec.dense)
         else:
             rec_dense = np.asarray(rec)
+
+        # Platform NMSE based on reconstructor output
+        platform_nmse = np.linalg.norm(
+            data_dense.reshape(-1) - rec_dense.reshape(-1)
+        ) ** 2 / max(np.linalg.norm(data_dense.reshape(-1)) ** 2, 1e-30)
 
 
 
@@ -119,25 +128,38 @@ class CompressTask(BaseTask):
         eval.update(RMSE(data, rec, tensor_name))
         eval.update(NMSE(data, rec, tensor_name))
         eval.update(NMSE_dB(data, rec, tensor_name))
+
         eval.update(self.dataset.get_stats())
         eval.update(self.method.last_stats)
         eval.update(reconstructor.last_stats)
 
+        # Channel extra MAC estimator + expansion ratio
         if tensor_name == "channel":
             eval["ezf_mac_count"] = int(
                 estimate_ezf_mac_count_from_channel_shape(data_dense.shape)
             )
 
-        ezf_mac_count = int(eval.get("ezf_mac_count", 0))
-        if tensor_name == "channel":
+            ezf_mac_count = int(eval.get("ezf_mac_count", 0))
+
+            # 只要你不关心内部 dense 路径误差，这里也就不需要内部 internal_dense diff
+            # 保留你原有计算口径（允许包含 TN reconstructor stats）
             decomposition = int(eval.get("decomposition_mac_count", 0))
             recon_mid = int(eval.get("reconstruction_mid_mac_count", 0))
             recon_tn = int(eval.get("reconstruction_mac_count", 0))
 
             numerator = decomposition + recon_mid + recon_tn + ezf_mac_count
-
             eval["calculation_expansion_ratio"] = (
                 numerator / ezf_mac_count if ezf_mac_count != 0 else float("inf")
             )
+
+        # 如果你确实需要 internal_dense diff/路径差异，请把下面这段取消注释；
+        # 否则建议保持注释，避免 method 上 reconstruction_dense=None 时出错。
+        # internal_dense_val = getattr(self.method, "reconstruction_dense", None)
+        # if internal_dense_val is not None:
+        #     internal_dense = np.asarray(internal_dense_val)
+        #     path_diff_nmse = np.linalg.norm(
+        #         internal_dense.reshape(-1) - rec_dense.reshape(-1)
+        #     ) ** 2 / max(np.linalg.norm(internal_dense.reshape(-1)) ** 2, 1e-30)
+        #     eval["path_diff_nmse"] = float(path_diff_nmse)
 
         return eval
