@@ -97,6 +97,16 @@ class ExactReconstructorCfg(ReconstructorCfg):
 
 
 @dataclass
+class SketchEdgeReconstructorCfg(ExactReconstructorCfg):
+    _target_: str = "src.reconstructors.SketchEdgeReconstructor"
+    _name: str = "sketch_edge"
+    basis: str = "leverage_sketch"
+    sketch_ratio: float = 0.9
+    sketch_dim: int | None = None
+    energy_keep: float | None = 0.9992
+
+
+@dataclass
 class Config:
     defaults: List[Any] = field(default_factory=lambda: [
         "_self_",
@@ -107,10 +117,13 @@ class Config:
     ])
 
     exp: str = "mvp"
-    task: TaskCfg = field(default_factory=TaskCfg)
-    data: DataCfg = field(default_factory=DataCfg)
-    method: MethodCfg = field(default_factory=MethodCfg)
-    reconstructor: ReconstructorCfg = field(default_factory=ReconstructorCfg)
+
+
+    task: TaskCfg = field(default_factory=CompressTaskCfg)
+    data: DataCfg = field(default_factory=DataConfig)
+    method: MethodCfg = field(default_factory=TensorRingSVDCompressionCfg)
+    reconstructor: Any = field(default_factory=ExactReconstructorCfg)
+
 
     hydra: HydraConf = field(default_factory=lambda: HydraConf(
         run=RunDir(dir="experiments/${exp}/runs/${now:%Y-%m-%d_%H-%M-%S}"),
@@ -132,6 +145,7 @@ def register_configs():
         TensorRingSVDCompressionCfg,
         RGTNCompressionCfg,
         ExactReconstructorCfg,
+        SketchEdgeReconstructorCfg,
     ]
     for cfg in cfg_list:
         cs.store(group=cfg._group, name=cfg._name, node=cfg)

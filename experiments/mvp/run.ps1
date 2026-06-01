@@ -12,7 +12,11 @@ $Overrides = @(
     "method=tensor_ring_svd",
     "method.mode_order=[0,2,3,1,4]",
     "method.tr_ranks=[1,8,64,224,256,1]",
-    "data.tensor_name=channel,weights"
+    "data.tensor_name=channel,weights",
+    "data.use_cache=true",
+    "reconstructor=sketch_edge",
+    "reconstructor.basis=leverage_sketch",
+    "reconstructor.energy_keep=0.9992"
 )
 
 Push-Location $Root
