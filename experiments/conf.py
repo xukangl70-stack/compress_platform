@@ -80,6 +80,17 @@ class RGTNCompressionCfg(MethodCfg):
     cr_target: float = 0.2
     eps: float = 1e-8
 
+@dataclass
+class EntropyTreeHTCompressionCfg(MethodCfg):
+    _target_: str = "src.methods.entropy_tree_ht.EntropyTreeHTCompression"
+    _name: str = "entropy_tree_ht"
+
+    eps_leaf: float = 1e-2
+    eps_int: float = 1e-3
+    tree_option: str = "MMI"
+    return_reconstruction: bool = True
+    verbose: bool = True
+
 
 
 
@@ -173,6 +184,7 @@ def register_configs():
         RGTNCompressionCfg,
         ExactReconstructorCfg,
         SketchEdgeReconstructorCfg,
+        EntropyTreeHTCompressionCfg,
     ]
     for cfg in cfg_list:
         cs.store(group=cfg._group, name=cfg._name, node=cfg)
