@@ -60,6 +60,28 @@ class TensorRingSVDCompressionCfg(MethodCfg):
     start_mode: int = 0
     svd_method: str = "truncated_svd"
 
+@dataclass
+class RGTNCompressionCfg(MethodCfg):
+    _target_: str = "src.methods.rgtn.RGTNCompression"
+    _name: str = "rgtn"
+
+    device: str = "cpu"
+    num_nodes: int = 5
+    initial_rank: int = 3
+
+    scales: int = 1
+    exp_steps: int = 25
+    comp_steps: int = 5
+    epochs: int = 400
+    timeout_per_proposal: float = 0.0
+
+    lambda_re: float = 120.0
+    re_target: float = 0.036
+    cr_target: float = 0.2
+    eps: float = 1e-8
+
+
+
 
 @dataclass
 class ReconstructorCfg:
@@ -95,10 +117,13 @@ class Config:
     ])
 
     exp: str = "mvp"
+
+
     task: TaskCfg = field(default_factory=CompressTaskCfg)
     data: DataCfg = field(default_factory=DataConfig)
     method: MethodCfg = field(default_factory=TensorRingSVDCompressionCfg)
     reconstructor: Any = field(default_factory=ExactReconstructorCfg)
+
 
     hydra: HydraConf = field(default_factory=lambda: HydraConf(
         run=RunDir(dir="experiments/${exp}/runs/${now:%Y-%m-%d_%H-%M-%S}"),
@@ -118,6 +143,7 @@ def register_configs():
         CompressTaskCfg,
         DataConfig,
         TensorRingSVDCompressionCfg,
+        RGTNCompressionCfg,
         ExactReconstructorCfg,
         SketchEdgeReconstructorCfg,
     ]

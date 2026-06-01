@@ -28,7 +28,10 @@ class BaseMethod(ABC):
         self.ops = self._make_ops()
         self.last_stats = {}
         self._fit(data)
-        self.last_stats["decomposition_mac_count"] = int(self.ops.count)
+
+        if "decomposition_mac_count" not in self.last_stats:
+            self.last_stats["decomposition_mac_count"] = int(self.ops.count)
+
         self.fitted = True
 
     @abstractmethod

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
+import scipy.io as sio
 from src.data.ops import MacCounter
 from src.types import Array, Tensor
 
@@ -75,6 +75,16 @@ class Data:
 
     def get_data(self) -> Tensor:
         dense = self.channel if self.tensor_name == "channel" else self.weights
+        print("\n[DEBUG][Data.get_data]")
+        print("tensor_name       =", self.tensor_name)
+        print("shape             =", dense.shape)
+        print("dtype             =", dense.dtype)
+        print("is_complex        =", np.iscomplexobj(dense))
+        print("real abs mean     =", float(np.mean(np.abs(dense.real))))
+        print("imag abs mean     =", float(np.mean(np.abs(dense.imag))))
+        print("abs mean          =", float(np.mean(np.abs(dense))))
+        print("abs max           =", float(np.max(np.abs(dense))))
+        print("finite            =", bool(np.all(np.isfinite(dense))))
         return Tensor(shape=dense.shape, dense=dense)
 
     def get_name(self) -> str:
@@ -112,34 +122,80 @@ class Data:
     def _preprocess_raw_data(self, path: Path, shape: DataShape) -> tuple[np.ndarray, np.ndarray, int]:
         if not path.exists():
             raise FileNotFoundError(f"Raw MATLAB data file not found: {path}")
-        counter = MacCounter()
 
-        channel = np.zeros(
-            (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_rx, shape.num_tx),
-            dtype=np.complex128,
-        )
-        weights = np.zeros(
-            (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_streams, shape.num_tx),
-            dtype=np.complex128,
-        )
+        try:
+            with h5py.File(path, "r") as handle:
+                user_datasets = load_user_datasets(handle, shape)
 
-        with h5py.File(path, "r") as handle:
-            user_datasets = load_user_datasets(handle, shape)
+                counter = MacCounter()
 
-            for time_idx in range(shape.num_time):
-                for rbg_idx in range(shape.num_rbgs):
-                    subc_slice = rbg_subcarrier_slice(rbg_idx, shape)
-                    su_precoders = []
+                channel = np.zeros(
+                    (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_rx, shape.num_tx),
+                    dtype=np.complex128,
+                )
+                weights = np.zeros(
+                    (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_streams, shape.num_tx),
+                    dtype=np.complex128,
+                )
 
-                    for user_idx, user_dataset in enumerate(user_datasets):
-                        raw_chunk = read_raw_chunk(user_dataset, time_idx, subc_slice)
-                        h_bar = raw_chunk.mean(axis=2)
-                        channel[time_idx, rbg_idx, user_idx] = h_bar
-                        su_precoders.append(compute_su_precoder(raw_chunk, h_bar, shape.num_streams, counter))
+                for time_idx in range(shape.num_time):
+                    for rbg_idx in range(shape.num_rbgs):
+                        subc_slice = rbg_subcarrier_slice(rbg_idx, shape)
+                        su_precoders = []
 
-                    weights[time_idx, rbg_idx] = compute_mu_precoder(su_precoders, shape, counter)
+                        for user_idx, user_dataset in enumerate(user_datasets):
+                            raw_chunk = read_raw_chunk(user_dataset, time_idx, subc_slice)
+                            h_bar = raw_chunk.mean(axis=2)
+                            channel[time_idx, rbg_idx, user_idx] = h_bar
+                            su_precoders.append(compute_su_precoder(raw_chunk, h_bar, shape.num_streams, counter))
 
-        return channel, weights, int(counter.count)
+                        weights[time_idx, rbg_idx] = compute_mu_precoder(su_precoders, shape, counter)
+
+                return channel, weights, int(counter.count)
+
+        except OSError:
+            import scipy.io as sio
+
+            mat = sio.loadmat(path)
+
+            if "Target_H_Set" not in mat:
+                raise KeyError(f"Target_H_Set not found. Available keys: {list(mat.keys())}")
+
+            H = np.asarray(mat["Target_H_Set"], dtype=np.complex128)
+
+            # MAT 中是: (user, time, rbg, rx, tx)
+            # 项目内部要: (time, rbg, user, rx, tx)
+            if H.ndim == 5:
+                channel = np.transpose(H, (1, 2, 0, 3, 4))
+            else:
+                raise ValueError(f"Unexpected Target_H_Set shape: {H.shape}")
+
+            if "Target_W_MU_Set" in mat:
+                W = np.asarray(mat["Target_W_MU_Set"], dtype=np.complex128)
+
+                # MAT 中是: (time, rbg, user * stream, tx) = (8, 17, 64, 256)
+                # 项目内部要: (time, rbg, user, stream, tx)
+                weights = W.reshape(
+                    shape.num_time,
+                    shape.num_rbgs,
+                    shape.num_users,
+                    shape.num_streams,
+                    shape.num_tx,
+                )
+            else:
+                weights = np.zeros(
+                    (
+                        shape.num_time,
+                        shape.num_rbgs,
+                        shape.num_users,
+                        shape.num_streams,
+                        shape.num_tx,
+                    ),
+                    dtype=np.complex128,
+                )
+
+            ezf_mac_count = 0
+            return channel, weights, ezf_mac_count
 
 
 @dataclass(frozen=True)
