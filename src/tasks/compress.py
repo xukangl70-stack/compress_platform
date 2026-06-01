@@ -109,8 +109,6 @@ class CompressTask(BaseTask):
             np.linalg.norm(data_dense.reshape(-1)) ** 2,
             1e-30,
         )
-        print("platform NMSE     =", float(platform_nmse))
-        print("platform NMSE_dB  =", float(10.0 * np.log10(max(float(platform_nmse), 1e-30))))
 
         if hasattr(self.method, "reconstruction_dense"):
             internal_dense = np.asarray(self.method.reconstruction_dense)

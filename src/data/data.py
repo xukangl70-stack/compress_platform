@@ -75,16 +75,6 @@ class Data:
 
     def get_data(self) -> Tensor:
         dense = self.channel if self.tensor_name == "channel" else self.weights
-        print("\n[DEBUG][Data.get_data]")
-        print("tensor_name       =", self.tensor_name)
-        print("shape             =", dense.shape)
-        print("dtype             =", dense.dtype)
-        print("is_complex        =", np.iscomplexobj(dense))
-        print("real abs mean     =", float(np.mean(np.abs(dense.real))))
-        print("imag abs mean     =", float(np.mean(np.abs(dense.imag))))
-        print("abs mean          =", float(np.mean(np.abs(dense))))
-        print("abs max           =", float(np.max(np.abs(dense))))
-        print("finite            =", bool(np.all(np.isfinite(dense))))
         return Tensor(shape=dense.shape, dense=dense)
 
     def get_name(self) -> str:
