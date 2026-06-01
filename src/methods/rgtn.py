@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import time
-from typing import Any, Mapping
+from typing import Any
 
 import networkx as nx
 import numpy as np
@@ -596,7 +596,6 @@ class RGTNCompression(BaseMethod):
 
     Required platform interface:
     - fit(data: Tensor)
-    - get_factors()
     - get_tensor_network()
     - reconstruct()
     - get_num_params()
@@ -782,32 +781,6 @@ class RGTNCompression(BaseMethod):
                 "ezf_mac_count": int(ezf_mac_count),
             }
         )
-
-    def get_factors(self) -> Mapping[str, Any]:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before accessing factors.")
-
-        cores = {}
-        for name, param in self.model.cores.items():
-            cores[name] = param.detach().cpu().numpy().copy()
-
-        edges = [
-            {
-                "u": str(u),
-                "v": str(v),
-                "bond_dim": int(data.get("bond_dim", 1)),
-            }
-            for u, v, data in self.model.graph.edges(data=True)
-        ]
-
-        return {
-            "cores": cores,
-            "edges": edges,
-            "phys_dims": dict(self.model.phys_dims),
-            "original_shape": self.original_shape,
-            "data_mean": np.asarray(self.data_mean.cpu()),
-            "data_std": np.asarray(self.data_std.cpu()),
-        }
 
     def get_tensor_network(self) -> TensorNetwork:
         """

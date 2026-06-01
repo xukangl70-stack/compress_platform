@@ -113,15 +113,6 @@ class CompressTask(BaseTask):
             1e-30,
         )
 
-        if hasattr(self.method, "reconstruction_dense"):
-            internal_dense = np.asarray(self.method.reconstruction_dense)
-            path_diff_nmse = np.linalg.norm(
-                internal_dense.reshape(-1) - rec_dense.reshape(-1)
-            ) ** 2 / max(
-                np.linalg.norm(internal_dense.reshape(-1)) ** 2,
-                1e-30,
-            )
-
         rec_size = self.method.get_num_params()
         eval = {}
         eval.update(CR(size, rec_size, tensor_name))

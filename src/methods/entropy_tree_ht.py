@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Any, Dict, List, Tuple
 from src.methods.base import BaseMethod
-from src.types import Array, Tensor, TensorNetwork, TensorNetworkNode
+from src.types import Tensor, TensorNetwork, TensorNetworkNode
 import numpy as np
 from src.methods.ops import MacCounter
 
@@ -238,9 +238,8 @@ class EntropyTreeHTCompression(BaseMethod):
 
     对齐平台接口：
     - _fit(data)
-    - get_factors()
     - get_tensor_network()
-    - reconstruct()（提供 dense 重构，供 ExactTNCReconstructor 特判使用）
+    - reconstruct()（兼容旧的 dense 重构路径；平台重建器不再依赖它）
     """
 
     def __init__(
@@ -265,7 +264,7 @@ class EntropyTreeHTCompression(BaseMethod):
         # BaseMethod/平台使用的状态
         self._factors: Dict[str, Any] | None = None
         self._tensor_network: TensorNetwork | None = None
-        self.reconstruction_dense: np.ndarray | None = None  # ✅ ExactTNCReconstructor 会用
+        self.reconstruction_dense: np.ndarray | None = None
         self.last_stats: Dict[str, Any] | None = None
 
         # 记录形状（用于 TensorNetwork output_indices）
@@ -274,7 +273,7 @@ class EntropyTreeHTCompression(BaseMethod):
     def _build_structured_tensor_network(self) -> TensorNetwork:
         """
         用 HT 因子（u_leaf、transfer）构造结构化 TN，
-        让 ExactTNCReconstructor 的 contraction_stats 反映真实结构化重构成本。
+        让重建器通过结构化张量网络完成收缩重建。
         """
         factors = self._factors
         if factors is None:
@@ -667,19 +666,11 @@ class EntropyTreeHTCompression(BaseMethod):
 
     def reconstruct(self) -> np.ndarray:
         """
-        给 ExactTNCReconstructor 的 dense path 使用：
-        它检测 method.reconstruction_dense + hasattr(method, "reconstruct")。
-        这里就返回 dense。
+        兼容旧的 dense path；当前重建器应通过 get_tensor_network() 收缩重建。
         """
         if self.reconstruction_dense is None:
             raise ValueError("Model must be fitted before reconstruct().")
         return self.reconstruction_dense
-
-    def get_factors(self) -> dict[str, Any]:
-        if not self.fitted or self._factors is None:
-            raise ValueError("Model must be fitted before accessing factors.")
-        # 直接返回 factors；BaseMethod 会遍历 array 计算参数量
-        return self._factors
 
     def get_tensor_network(self) -> TensorNetwork:
         if not getattr(self, "fitted", False):

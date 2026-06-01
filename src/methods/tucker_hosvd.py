@@ -70,14 +70,6 @@ class TuckerHOSVDCompression(BaseMethod):
         self.core = np.asarray(core)
         self.factors = [np.asarray(factor) for factor in factors]
 
-    def get_factors(self) -> dict[str, Array | list[Array]]:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before accessing factors.")
-        return {
-            "core": np.array(self.core, copy=True),
-            "factors": [np.array(factor, copy=True) for factor in self.factors],
-        }
-
     def get_tensor_network(self) -> TensorNetwork:
         if not self.fitted:
             raise ValueError("Model must be fitted before reconstruction.")

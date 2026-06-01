@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Sequence
 
 import numpy as np
 
@@ -280,13 +280,6 @@ class TensorSketchALSCompression(BaseMethod):
         )
         if self.errors:
             self.last_stats["tensor_sketch_error"] = float(self.errors[-1])
-
-    def get_factors(self) -> dict[str, Any]:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before accessing factors.")
-        return {
-            "cores": [np.array(core, copy=True) for core in self.cores],
-        }
 
     def get_tensor_network(self) -> TensorNetwork:
         if not self.fitted:

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 from tensorly.tenalg.svd import svd_interface
 
@@ -52,14 +50,6 @@ class MatrixSVDCompression(BaseMethod):
         self.rest_axes = tuple(axis for axis in range(dense.ndim) if axis != unfold_axis)
         self.rest_shape = tuple(int(dense.shape[axis]) for axis in self.rest_axes)
         self.original_shape = tuple(int(dim) for dim in dense.shape)
-
-    def get_factors(self) -> dict[str, Array]:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before accessing factors.")
-        return {
-            "left": np.array(self.left, copy=True),
-            "right": np.array(self.right, copy=True),
-        }
 
     def get_tensor_network(self) -> TensorNetwork:
         if not self.fitted:

@@ -86,11 +86,6 @@ class TensorTrainSVDCompression(BaseMethod):
             svd_method=str(self.cfg.get("svd_method", "truncated_svd")),
         )
 
-    def get_factors(self) -> dict[str, list[Array]]:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before accessing factors.")
-        return {"cores": [np.array(core, copy=True) for core in self.cores]}
-
     def get_tensor_network(self) -> TensorNetwork:
         if not self.fitted:
             raise ValueError("Model must be fitted before reconstruction.")
