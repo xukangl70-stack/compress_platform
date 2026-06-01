@@ -101,7 +101,10 @@ class CompressTask(BaseTask):
         reconstructor = self.reconstructor
         rec = reconstructor.reconstruct(self.method)
         data_dense = np.asarray(data.dense)
-        rec_dense = np.asarray(rec.dense)
+        if hasattr(rec, "dense"):
+            rec_dense = np.asarray(rec.dense)
+        else:
+            rec_dense = np.asarray(rec)
 
 
 
@@ -136,11 +139,11 @@ class CompressTask(BaseTask):
 
         ezf_mac_count = int(eval.get("ezf_mac_count", 0))
         if tensor_name == "channel":
-            numerator = (
-                    int(eval.get("decomposition_mac_count", 0))
-                    + int(eval.get("reconstruction_mac_count", 0))
-                    + ezf_mac_count
-            )
+            decomposition = int(eval.get("decomposition_mac_count", 0))
+            recon_mid = int(eval.get("reconstruction_mid_mac_count", 0))
+            recon_tn = int(eval.get("reconstruction_mac_count", 0))
+
+            numerator = decomposition + recon_mid + recon_tn + ezf_mac_count
 
             eval["calculation_expansion_ratio"] = (
                 numerator / ezf_mac_count if ezf_mac_count != 0 else float("inf")

@@ -28,6 +28,16 @@ class ExactTNCReconstructor(BaseReconstructor):
 
 
             # Use RGTN's own data-space reconstruction.
-            return method.reconstruct()
+            rec = method.reconstruct()
+
+            # rec 可能是 Tensor，也可能是 numpy.ndarray
+            if hasattr(rec, "dense"):
+                return rec
+
+            import numpy as np
+            from src.types import Tensor
+
+            rec_arr = np.asarray(rec)
+            return Tensor(shape=rec_arr.shape, dense=rec_arr)
 
         return super().reconstruct(method)

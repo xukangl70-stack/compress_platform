@@ -3,6 +3,7 @@ from .tensor_train_svd import TensorTrainSVDCompression
 from .tensor_ring_svd import TensorRingSVDCompression
 from .tucker_hosvd import TuckerHOSVDCompression
 from .rgtn import RGTNCompression
+from .entropy_tree_ht import EntropyTreeHTCompression
 
 __all__ = [
     "MatrixSVDCompression",
@@ -10,4 +11,5 @@ __all__ = [
     "TensorRingSVDCompression",
     "TuckerHOSVDCompression",
     "RGTNCompression",
+    "EntropyTreeHTCompression",
 ]
