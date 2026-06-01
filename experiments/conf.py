@@ -60,6 +60,35 @@ class TensorRingSVDCompressionCfg(MethodCfg):
     start_mode: int = 0
     svd_method: str = "truncated_svd"
 
+
+@dataclass
+class TensorSketchALSCompressionCfg(MethodCfg):
+    _target_: str = "src.methods.TensorSketchALSCompression"
+    _name: str = "tensor_sketch_als"
+    mode_order: Tuple[int, ...] = (0, 2, 3, 1, 4)
+    framework: str = "tr"
+    sketch_method: str = "tensorsketch"
+    ranks: Any = (4, 64, 224, 224, 2)
+    sketch_size: Any = 512
+    init: str = "random"
+    maxiters: int = 20
+    tol: float = 1e-3
+    conv_crit: str = "relative_error"
+    alpha: float = 0.0
+    random_state: int | None = 2026
+    rrf_options: Any = field(default_factory=lambda: {
+        # Used only when init="rrf". Set basis_ranks explicitly to control the
+        # per-mode RRF basis size; otherwise it is inferred from ranks.
+        "basis_ranks": None,
+        "oversamp": 5,
+        "epsilon": 0.3,
+        "countsketch": False,
+        "basis_sketch_size": None,
+        "basis_countsketch_size": None,
+        "small_maxiters": 0,
+    })
+
+
 @dataclass
 class RGTNCompressionCfg(MethodCfg):
     _target_: str = "src.methods.rgtn.RGTNCompression"
@@ -179,6 +208,7 @@ def register_configs():
         DataConfig,
         MatrixSVDCompressionCfg,
         TensorRingSVDCompressionCfg,
+        TensorSketchALSCompressionCfg,
         TensorTrainSVDCompressionCfg,
         TuckerHOSVDCompressionCfg,
         RGTNCompressionCfg,
