@@ -6,12 +6,12 @@ $VenvPython = Join-Path $Root ".venv\Scripts\python.exe"
 $Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
 
 $Overrides = @(
-    "exp=mvp",
+    "exp=tensor_train_svd",
     "task=compress",
     "data=data",
-    "method=tensor_ring_svd",
+    "method=tensor_train_svd",
     "method.mode_order=[0,2,3,1,4]",
-    "method.tr_ranks=[1,8,64,224,256,1]",
+    "method.tt_ranks=[1,8,64,224,256,1]",
     "data.tensor_name=channel,weights",
     "data.use_cache=true",
     "reconstructor=sketch_edge",

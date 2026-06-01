@@ -62,6 +62,32 @@ class TensorRingSVDCompressionCfg(MethodCfg):
 
 
 @dataclass
+class MatrixSVDCompressionCfg(MethodCfg):
+    _target_: str = "src.methods.MatrixSVDCompression"
+    _name: str = "matrix_svd"
+    unfold_axis: int = 4
+    rank: int = 96
+    svd_method: str = "truncated_svd"
+
+
+@dataclass
+class TensorTrainSVDCompressionCfg(MethodCfg):
+    _target_: str = "src.methods.TensorTrainSVDCompression"
+    _name: str = "tensor_train_svd"
+    mode_order: Tuple[int, ...] = (0, 2, 3, 1, 4)
+    tt_ranks: Tuple[int, ...] = (1, 8, 64, 96, 96, 1)
+    svd_method: str = "truncated_svd"
+
+
+@dataclass
+class TuckerHOSVDCompressionCfg(MethodCfg):
+    _target_: str = "src.methods.TuckerHOSVDCompression"
+    _name: str = "tucker_hosvd"
+    ranks: Tuple[int, ...] = (8, 17, 16, 4, 96)
+    svd_method: str = "truncated_svd"
+
+
+@dataclass
 class ReconstructorCfg:
     _target_: str = ""
     _name: str = ""
@@ -90,14 +116,14 @@ class Config:
         "_self_",
         {"task": "compress"},
         {"data": "data"},
-        {"method": "tensor_ring_svd"},
+        {"method": "tensor_train_svd"},
         {"reconstructor": "exact"},
     ])
 
-    exp: str = "mvp"
+    exp: str = "tensor_train"
     task: TaskCfg = field(default_factory=CompressTaskCfg)
     data: DataCfg = field(default_factory=DataConfig)
-    method: MethodCfg = field(default_factory=TensorRingSVDCompressionCfg)
+    method: Any = field(default_factory=MethodCfg)
     reconstructor: Any = field(default_factory=ExactReconstructorCfg)
 
     hydra: HydraConf = field(default_factory=lambda: HydraConf(
@@ -117,7 +143,10 @@ def register_configs():
     cfg_list = [
         CompressTaskCfg,
         DataConfig,
+        MatrixSVDCompressionCfg,
         TensorRingSVDCompressionCfg,
+        TensorTrainSVDCompressionCfg,
+        TuckerHOSVDCompressionCfg,
         ExactReconstructorCfg,
         SketchEdgeReconstructorCfg,
     ]
