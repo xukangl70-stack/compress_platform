@@ -8,17 +8,9 @@ from src.types import Array, Tensor, TensorNetwork, TensorNetworkNode
 import numpy as np
 from src.methods.ops import MacCounter
 
-def local_unfold(x: np.ndarray, dims: List[int]) -> np.ndarray:
-    """
-    MATLAB local_unfold 的 Python 版本。
 
-    参数
-    ----
-    x:
-        输入张量。
-    dims:
-        参与展开到行方向的维度，Python 0-based。
-    """
+def local_unfold(x: np.ndarray, dims: List[int]) -> np.ndarray:
+
     dims = list(dims)
     all_dims = list(range(x.ndim))
     other_dims = [i for i in all_dims if i not in dims]
@@ -265,7 +257,7 @@ class EntropyTreeHTCompression(BaseMethod):
         # BaseMethod/平台使用的状态
         self._factors: Dict[str, Any] | None = None
         self._tensor_network: TensorNetwork | None = None
-        self.reconstruction_dense: np.ndarray | None = None  # ✅ ExactTNCReconstructor 会用
+       # """self.reconstruction_dense: np.ndarray | None = None  # ✅ ExactTNCReconstructor 会用"""
         self.last_stats: Dict[str, Any] | None = None
 
         # 记录形状（用于 TensorNetwork output_indices）
@@ -385,7 +377,7 @@ class EntropyTreeHTCompression(BaseMethod):
         original_dtype = dense.dtype
         dense = dense.astype(original_dtype, copy=False)
 
-        # ---- 调用你现有的压缩逻辑 ----
+        # ---- 调用现有的压缩逻辑 ----
         res = self.compress(dense)
 
         self._factors = res.factors
@@ -399,24 +391,25 @@ class EntropyTreeHTCompression(BaseMethod):
         t = next(int(x) for x in intern_nodes if int(x) != root)
         print(f"... {factors['transfer'][root].shape}")
         print(f"... {factors['transfer'][t].shape}")
+
+        leaf_nodes = factors["leaf_nodes"]
+        u_leaf = factors["u_leaf"]
+
+        leaf = leaf_nodes[0]  # 取任意一个 leaf 做检查
+
+
         self.last_stats = res.stats
-        self.reconstruction_dense = np.asarray(res.reconstructed)
+        #""self.reconstruction_dense = None #不提供 dense 给 ExactTNCReconstructor""
         self._tensor_network = self._build_structured_tensor_network()
         self._original_shape = tuple(int(v) for v in dense.shape)
 
-        # 供 BaseMethod 统计/导出（如果 BaseMethod 里有约定字段名也可继续补）
-        # self.stats = res.stats  # 如果你的 BaseMethod 依赖这个字段，可自行打开
 
     def compress(self, x: np.ndarray, *args, **kwargs) -> EntropyTreeHTResult:
-        """
-        你的原 compress 主体逻辑整体搬过来（保持不变）。
-        下面我只保留“输出 factors/stats/reconstructed”的收尾，
-        中间树分解/重构代码请直接使用你当前文件里的实现。
-        """
+
         x = np.asarray(x)
         original_dtype = x.dtype
 
-        # ====== 你现有的实现：define_tree_ee / leaf SVD / Galerkin / _reconstruct_tf / 回物理域 ======
+        # ====== 现有的实现：define_tree_ee / leaf SVD / Galerkin / _reconstruct_tf / 回物理域 ======
         children, parent, dim2ind, dims, eentropy = define_tree_ee(
             x, option=self.tree_option
         )
@@ -565,49 +558,8 @@ class EntropyTreeHTCompression(BaseMethod):
                     )
                 frame_tf[t] = f_raw
 
-        # Step 2.5: reconstruct transformed tensor
-        mac_recon = MacCounter()  # 重构阶段单独计数，避免污染 decomposition_mac_count
-        t_tf_rec = self._reconstruct_tf(
-            transfer=transfer,
-            children=children,
-            sz_tf=sz_tf,
-            root_node=root_node,
-            is_leaf=is_leaf,
-            node_nat=node_nat,
-            mac=mac_recon,
-        )
-
-        tf_ht_err = np.linalg.norm(t_tf_rec.reshape(-1) - t_tf.reshape(-1)) / (
-            np.linalg.norm(t_tf.reshape(-1)) + 1e-12
-        )
-
-        # Step 3 back to physical domain
-        x_rec = t_tf_rec
-        for k in range(d):
-            uk = u_leaf[dim2ind[k]]
-            sz_cur = x_rec.shape
-
-            pk = [k] + [i for i in range(d) if i != k]
-            tp = np.reshape(np.transpose(x_rec, pk), (sz_cur[k], -1), order="F")
-            tp = mac.matmul(uk, tp)
-
-            sz_new = list(sz_cur)
-            sz_new[k] = sz_t[k]
-
-            ip = np.argsort(pk)
-            x_rec = np.transpose(
-                np.reshape(tp, [sz_new[i] for i in pk], order="F"),
-                ip,
-            )
-
-        if np.issubdtype(original_dtype, np.floating):
-            x_rec = x_rec.astype(original_dtype, copy=False)
-
-        rec_err = np.linalg.norm(x_rec.reshape(-1) - x.reshape(-1)) / (
-            np.linalg.norm(x.reshape(-1)) + 1e-12
-        )
-        nmse = rec_err**2
-        nmse_db = 10.0 * np.log10(nmse + 1e-30)
+        # ====== 分解完成；不做重构 ======
+        # 只统计分解得到的因子网络（MAC 与压缩率由 factors 推导）
 
         total_comp = 0
         for i in range(n_nodes):
@@ -620,15 +572,13 @@ class EntropyTreeHTCompression(BaseMethod):
         compression_ratio = original_params / max(total_comp, 1)
 
         stats = {
-            "relative_error": float(rec_err),
-            "nmse": float(nmse),
-            "nmse_db": float(nmse_db),
-            "tf_ht_error": float(tf_ht_err),
+            # ✅ 只保留分解口径
             "original_params": original_params,
             "compressed_params": int(total_comp),
             "decomposition_mac_count": int(decomposition_mac_count),
-            "reconstruction_mid_mac_count": int(mac_recon.count),
             "compression_ratio": float(compression_ratio),
+
+            # 也可以保留分解超参，便于复现实验
             "tree_option": self.tree_option,
             "eps_leaf": self.eps_leaf,
             "eps_int": self.eps_int,
@@ -654,26 +604,25 @@ class EntropyTreeHTCompression(BaseMethod):
         if self.verbose:
             print(
                 "[EntropyTreeHT] "
-                f"RE={rec_err:.6e}, NMSE={nmse_db:.2f} dB, "
                 f"params={original_params}->{total_comp}, "
-                f"CR={compression_ratio:.4f}"
+                f"CR={compression_ratio:.4f}, "
+                f"decomp_mac={decomposition_mac_count}"
             )
 
+
+        dummy_recon = np.zeros_like(x)
+
         return EntropyTreeHTResult(
-            reconstructed=x_rec,
+            reconstructed=dummy_recon,  # 占位：评估误差应由 TN contraction 计算
             factors=factors,
             stats=stats,
         )
 
     def reconstruct(self) -> np.ndarray:
-        """
-        给 ExactTNCReconstructor 的 dense path 使用：
-        它检测 method.reconstruction_dense + hasattr(method, "reconstruct")。
-        这里就返回 dense。
-        """
-        if self.reconstruction_dense is None:
-            raise ValueError("Model must be fitted before reconstruct().")
-        return self.reconstruction_dense
+        raise RuntimeError(
+            "EntropyTreeHTCompression only supports decomposition. "
+            "Use get_tensor_network() with TN reconstructor."
+        )
 
     def get_factors(self) -> dict[str, Any]:
         if not self.fitted or self._factors is None:
@@ -701,7 +650,7 @@ class EntropyTreeHTCompression(BaseMethod):
         )
         return TensorNetwork(nodes=(node,), output_indices=output_indices)
 
-    # ====== 你原文件里的 _reconstruct_tf/_get_tf_frame/permute_to_order 等保持不动 ======
+    # ====== 原文件里的 _reconstruct_tf/_get_tf_frame/permute_to_order 等保持不动 ======
     def _reconstruct_tf(
         self,
         transfer: List[Any],

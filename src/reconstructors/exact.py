@@ -20,6 +20,7 @@ class ExactTNCReconstructor(BaseReconstructor):
             and getattr(method, "reconstruction_dense") is not None
             and hasattr(method, "reconstruct")
         ):
+            print("[DEBUG ExactTNCReconstructor] dense special-case taken")
             network = self.get_tensor_network(method)
 
             # Keep reconstruction MAC / contraction stats.
@@ -39,5 +40,5 @@ class ExactTNCReconstructor(BaseReconstructor):
 
             rec_arr = np.asarray(rec)
             return Tensor(shape=rec_arr.shape, dense=rec_arr)
-
+        print("[DEBUG ExactTNCReconstructor] dense special-case not taken (fallback)")
         return super().reconstruct(method)
