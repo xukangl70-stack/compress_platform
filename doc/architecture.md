@@ -9,11 +9,11 @@
 数据模块负责加载张量，并以 `Tensor` 的形式提供给任务。
 
 - `Data` 负责加载数据，可以从缓存加载，也可以从原始 MATLAB 文件预处理。
-- 数据对象提供 `get_data()`、`get_name()`、`get_size()` 和 `get_stats()`。
+- 数据对象提供 `get_data()`、`get_channel()`、`get_weights()`、`get_v()`、`get_name()`、`get_size()` 和 `get_stats()`。
 - 当前支持的张量名：
   - `channel`：形状为 `(time, rbg, user, rx, tx)`
   - `weights`：形状为 `(time, rbg, user, stream, tx)`
-- 和数据集语义相关的统计量放在数据层，例如构建 `weights` 时同步统计的 `ezf_mac`，通过 `get_stats()` 返回。
+- 数据缓存中保存 `channel`、`weights`、接收方向张量 `v` 和稠密 EZF 的 `ezf_mac`。其中 `v` 的形状为 `(time, rbg, user, rx, stream)`，后续可作为直接基于压缩因子计算 EZF 的常量输入。
 
 ### `src.methods`
 
