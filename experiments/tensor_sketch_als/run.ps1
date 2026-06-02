@@ -54,7 +54,6 @@ $Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
 
 $CommonOverrides = @(
     "exp=tensor_sketch_als",
-    "task=compress",
     "data=data",
     "method=tensor_sketch_als",
     "method.mode_order=[0,2,3,1,4]",

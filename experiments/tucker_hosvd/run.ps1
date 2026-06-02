@@ -7,7 +7,6 @@ $Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
 
 $Overrides = @(
     "exp=tucker_hosvd",
-    "task=compress",
     "data=data",
     "method=tucker_hosvd",
     "method.ranks=[8,17,16,4,120]",

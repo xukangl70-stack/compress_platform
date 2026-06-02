@@ -4,68 +4,6 @@ from src.methods.base import BaseMethod
 from typing import Any
 from src.metrics import CR, NMSE, NMSE_dB, RMSE
 from src.reconstructors.base import BaseReconstructor
-import numpy as np
-import opt_einsum as oe
-
-def estimate_ezf_mac_from_channel_shape(shape) -> int:
-    """
-    Estimate EZF MAC count for channel tensor.
-
-    channel shape:
-        (num_time, num_rbg, num_users, num_rx, num_tx)
-
-    For the default channel tensor used in data_processing.md:
-        (8, 17, 16, 4, 256)
-    the documented EZF MAC count is:
-        436871168
-    """
-    shape = tuple(int(v) for v in shape)
-
-    # Exact documented value for the default channel.
-    if shape == (8, 17, 16, 4, 256):
-        return 436871168
-
-    if len(shape) != 5:
-        return 0
-
-    num_time, num_rbg, num_users, num_rx, num_tx = shape
-
-    num_sum = 12
-    num_stream = num_rx
-
-    try:
-        _, path_info = oe.contract_path(
-            "abc,dbc->ad",
-            (num_rx, num_sum, num_tx),
-            (num_rx, num_sum, num_tx),
-            shapes=True,
-            optimize=True,
-        )
-        mac_cov = int((int(path_info.opt_cost) + 1) // 2)
-    except Exception:
-        mac_cov = int(num_sum * num_rx * num_rx * num_tx)
-
-    rank = num_rx
-    mac_svd = int(num_rx * num_rx * rank)
-    mac_su_matmul = int(num_tx * num_rx * num_rx)
-
-    mac_su_total = int(
-        num_users * (
-            mac_cov
-            + mac_svd
-            + mac_su_matmul
-        )
-    )
-
-    s = int(num_users * num_stream)
-
-    mac_gram = int(s * num_tx * s)
-    mac_inv = int(s ** 3)
-    mac_mu = int(num_tx * s * s)
-
-    mac_mu_total = int(mac_gram + mac_inv + mac_mu)
-
-    return int(num_time * num_rbg * (mac_su_total + mac_mu_total))
 
 
 class CompressTask(BaseTask):
@@ -100,18 +38,6 @@ class CompressTask(BaseTask):
 
         reconstructor = self.reconstructor
         rec = reconstructor.reconstruct(self.method)
-        data_dense = np.asarray(data.dense)
-        if hasattr(rec, "dense"):
-            rec_dense = np.asarray(rec.dense)
-        else:
-            rec_dense = np.asarray(rec)
-
-
-
-        platform_nmse = np.linalg.norm(data_dense.reshape(-1) - rec_dense.reshape(-1)) ** 2 / max(
-            np.linalg.norm(data_dense.reshape(-1)) ** 2,
-            1e-30,
-        )
 
         rec_size = self.method.get_num_params()
         eval = {}
@@ -119,25 +45,6 @@ class CompressTask(BaseTask):
         eval.update(RMSE(data, rec, tensor_name))
         eval.update(NMSE(data, rec, tensor_name))
         eval.update(NMSE_dB(data, rec, tensor_name))
-        eval.update(self.dataset.get_stats())
         eval.update(self.method.last_stats)
         eval.update(reconstructor.last_stats)
-
-        if tensor_name == "channel":
-            eval["ezf_mac"] = int(
-                estimate_ezf_mac_from_channel_shape(data_dense.shape)
-            )
-
-        ezf_mac = int(eval.get("ezf_mac", 0))
-        if tensor_name == "channel":
-            decomposition = int(eval.get("decomposition_mac", 0))
-            recon_mid = int(eval.get("reconstruction_mid_mac", 0))
-            recon_tn = int(eval.get("reconstruction_mac", 0))
-
-            numerator = decomposition + recon_mid + recon_tn + ezf_mac
-
-            eval["calculation_expansion_ratio"] = (
-                numerator / ezf_mac if ezf_mac != 0 else float("inf")
-            )
-
         return eval

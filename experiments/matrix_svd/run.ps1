@@ -7,7 +7,6 @@ $Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
 
 $Overrides = @(
     "exp=matrix_svd",
-    "task=compress",
     "data=data",
     "method=matrix_svd",
     "method.unfold_axis=4",

@@ -14,6 +14,8 @@ from omegaconf import DictConfig
 from omegaconf import OmegaConf
 
 from experiments.conf import register_configs
+from src.tasks import CompressTask, EZFTask
+from src.types import Result
 from src.utils import _dump_json
 
 register_configs()
@@ -44,8 +46,10 @@ def _ordered_existing(eval_dict: dict, keys: list[str]) -> list[tuple[str, objec
 
 def _print_result_summary(cfg: DictConfig, eval_dict: dict, out_dir: Path) -> None:
     tensor_name = cfg.data.tensor_name
+    compression = eval_dict.get("compression", {})
+    ezf = eval_dict.get("ezf", {})
     metric_rows = _ordered_existing(
-        eval_dict,
+        compression,
         [
             f"{tensor_name}_CR",
             f"{tensor_name}_RMSE",
@@ -53,17 +57,22 @@ def _print_result_summary(cfg: DictConfig, eval_dict: dict, out_dir: Path) -> No
             f"{tensor_name}_NMSE_dB",
         ],
     )
-    compute_keys = [
-        "decomposition_mac",
-        "reconstruction_mac",
-    ]
-    if tensor_name == "channel":
-        compute_keys = [
+    compression_rows = _ordered_existing(
+        compression,
+        [
+            "decomposition_mac",
+            "reconstruction_mid_mac",
+            "reconstruction_mac",
+        ],
+    )
+    ezf_rows = _ordered_existing(
+        ezf,
+        [
             "ezf_mac",
-            *compute_keys,
+            "dense_ezf_mac",
             "calculation_expansion_ratio",
-        ]
-    compute_rows = _ordered_existing(eval_dict, compute_keys)
+        ],
+    )
 
     print(
         "\n"
@@ -78,8 +87,9 @@ def _print_result_summary(cfg: DictConfig, eval_dict: dict, out_dir: Path) -> No
             ("output", out_dir),
         ],
     )
-    _print_rows("Metrics", metric_rows)
-    _print_rows("Compute", compute_rows)
+    _print_rows("Compression Metrics", metric_rows)
+    _print_rows("Compression Compute", compression_rows)
+    _print_rows("EZF Compute", ezf_rows)
     print(f"{'-' * 72}\n")
 
 
@@ -88,11 +98,19 @@ def main(cfg: DictConfig):
     out_dir = Path(HydraConfig.get().runtime.output_dir)
     dataset = hydra.utils.instantiate(cfg.data)
     method = hydra.utils.instantiate(cfg.method)
-    task = hydra.utils.instantiate(cfg.task)
     reconstructor = hydra.utils.instantiate(cfg.reconstructor)
 
-    task.setup(dataset, method, reconstructor)
-    result = task.run()
+    compress_task = CompressTask()
+    compress_task.setup(dataset, method, reconstructor)
+    compress_result = compress_task.run()
+
+    eval_by_task = {"compression": compress_result.eval}
+    if dataset.get_name() == "channel":
+        ezf_task = EZFTask()
+        ezf_task.setup(dataset, method, reconstructor)
+        eval_by_task["ezf"] = ezf_task.run().eval
+
+    result = Result(eval_by_task)
     result.save(out_dir)
     full_cfg = OmegaConf.to_container(cfg, resolve=True)
 
