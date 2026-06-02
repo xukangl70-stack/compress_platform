@@ -7,7 +7,6 @@ $Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
 
 $Overrides = @(
     "exp=rgtn",
-    "task=compress",
     "data=data",
     "method=rgtn",
     "reconstructor=exact",

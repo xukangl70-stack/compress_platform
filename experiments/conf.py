@@ -6,19 +6,6 @@ from hydra.core.config_store import ConfigStore
 
 
 @dataclass
-class TaskCfg:
-    _target_: str = ""
-    _name: str = ""
-    _group: str = "task"
-
-
-@dataclass
-class CompressTaskCfg(TaskCfg):
-    _target_: str = "src.tasks.CompressTask"
-    _name: str = "compress"
-
-
-@dataclass
 class DataCfg:
     _target_: str = ""
     _name: str = ""
@@ -176,14 +163,12 @@ class SketchEdgeReconstructorCfg(ExactReconstructorCfg):
 class Config:
     defaults: List[Any] = field(default_factory=lambda: [
         "_self_",
-        {"task": "compress"},
         {"data": "data"},
         {"method": "tensor_train_svd"},
         {"reconstructor": "exact"},
     ])
 
     exp: str = "tensor_train"
-    task: TaskCfg = field(default_factory=CompressTaskCfg)
     data: DataCfg = field(default_factory=DataConfig)
     method: Any = field(default_factory=MethodCfg)
     reconstructor: Any = field(default_factory=ExactReconstructorCfg)
@@ -204,7 +189,6 @@ def register_configs():
     cs = ConfigStore.instance()
     cs.store(name="config", node=Config)
     cfg_list = [
-        CompressTaskCfg,
         DataConfig,
         MatrixSVDCompressionCfg,
         TensorRingSVDCompressionCfg,

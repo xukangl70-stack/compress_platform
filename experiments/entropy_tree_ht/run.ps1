@@ -7,7 +7,6 @@ $Python = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
 
 $Overrides = @(
     "exp=entropy_tree_ht",
-    "task=compress",
     "data=data",
     "method=entropy_tree_ht",
     "reconstructor=exact",

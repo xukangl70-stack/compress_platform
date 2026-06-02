@@ -1,105 +1,121 @@
-# MVP 涓婃墜鎸囧崡锛氳窇閫氬疄楠屽苟鎺ュ叆鏂?Method
+# 实验上手指南：跑通实验并接入新 Method
 
-鏈枃妗ｉ潰鍚戞兂鍦ㄦ湰浠撳簱涓柊澧炲帇缂╂柟娉曠殑浣跨敤鑰呫€傜洰鏍囨槸鍏堣窇閫氬綋鍓?MVP锛屽啀鐞嗚В涓€娆″疄楠屼粠鏁版嵁鍒版寚鏍囩殑瀹屾暣娴佺▼锛屾渶鍚庣煡閬撳浣曟妸鑷繁鐨?method 鎺ヨ繘鏉ユ祴璇曘€?
-## 1. MVP 鍋氫簡浠€涔?
-褰撳墠 MVP 浣跨敤 channel/weights 鏁版嵁锛屽垎鍒涓や釜寮犻噺鍋氬帇缂╁疄楠岋細
+本文档面向想在本仓库中新增压缩方法的使用者。目标是先跑通当前实验，再理解一次运行从数据到指标的完整流程，最后知道如何把自己的 method 接进来测试。
 
-- `channel`
-- `weights`
+## 1. 当前实验做了什么
 
-杩愯鑴氭湰涓猴細
+实验入口仍然使用 Hydra 配置，但不再需要 Hydra 的 task 配置。`experiments/run.py` 会直接导入任务模块，并根据数据名决定任务路线：
+
+- `channel`：先执行 `CompressTask`，再复用已经 fit 好的 method 执行 `EZFTask`。
+- `weights`：只执行 `CompressTask`。
+
+因此，脚本一般会同时对 `channel` 和 `weights` 启动两个 job。以 tensor train SVD 为例：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File experiments\mvp\run.ps1
+powershell -ExecutionPolicy Bypass -File experiments\tensor_train_svd\run.ps1
 ```
 
-鑴氭湰鍐呴儴鍥哄畾浣跨敤 Hydra multirun锛岀瓑浠蜂簬杩愯锛?
+该脚本等价于运行：
+
 ```text
 experiments/run.py -m
 ```
 
-骞朵紶鍏ヤ互涓嬮厤缃細
+并传入类似配置：
 
 ```text
-exp=mvp
-task=compress
+exp=tensor_train_svd
 data=data
-method=tensor_ring_svd
+method=tensor_train_svd
 method.mode_order=[0,2,3,1,4]
-method.tr_ranks=[1,8,64,224,256,1]
+method.tt_ranks=[1,8,64,224,256,1]
 data.tensor_name=channel,weights
+data.use_cache=true
+reconstructor=sketch_edge
 ```
 
-鍥犳涓€娆?MVP 浼氬惎鍔ㄤ袱涓?job锛?
-```text
-job 0: data.tensor_name=channel
-job 1: data.tensor_name=weights
-```
+## 2. 运行前准备
 
-## 2. 杩愯鍓嶅噯澶?
-纭渚濊禆宸茬粡瀹夎锛?
+确认依赖已经安装：
+
 ```powershell
 pip install -r requirements.txt
 ```
 
-纭鏁版嵁缂撳瓨瀛樺湪锛?
+确认数据缓存存在：
+
 ```text
 data/preprocessed_tensors.npz
 ```
 
-榛樿閰嶇疆涓?`use_cache=True`锛屾墍浠?MVP 浼氫紭鍏堣鍙栫紦瀛樸€傚鏋滄病鏈夌紦瀛橈紝鍒欎細灏濊瘯浠庡師濮?MATLAB 鏂囦欢鐢熸垚锛?
+默认配置中 `use_cache=True`，所以实验会优先读取缓存。如果没有缓存，则会从原始 MATLAB 文件生成：
+
 ```text
 data/5GNR_CDLC_Cell0_256T4R_16UE_15kHzSCS_363nsDS.mat
 ```
 
-褰撳墠鏁版嵁閰嶇疆浣嶄簬锛?
+当前数据配置位于：
+
 ```text
 experiments/conf.py
 ```
 
-瀵瑰簲 dataclass 鏄細
+## 3. 跑通实验
 
-```python
-class DataConfig(DataCfg):
-    ...
-```
+在仓库根目录执行任意一个方法脚本，例如：
 
-## 3. 璺戦€?MVP
-
-鍦ㄤ粨搴撴牴鐩綍鎵ц锛?
 ```powershell
-powershell -ExecutionPolicy Bypass -File experiments\mvp\run.ps1
+powershell -ExecutionPolicy Bypass -File experiments\tensor_train_svd\run.ps1
 ```
 
-姝ｅ父鎯呭喌涓嬶紝缁堢浼氱湅鍒扮被浼艰緭鍑猴細
+正常情况下，终端会按任务分组输出结果。`channel` 会包含 Compression 和 EZF 两部分：
 
 ```text
-[HYDRA] Launching 2 jobs locally
-[result] exp=mvp data=data:channel method=tensor_ring_svd reconstructor=exact
-  channel_CR: ...
-  channel_NMSE_dB: ...
-  ezf_mac: ...
-  decomposition_mac: ...
-  reconstruction_mac: ...
-  calculation_expansion_ratio: ...
-
-[result] exp=mvp data=data:weights method=tensor_ring_svd reconstructor=exact
-  weights_CR: ...
-  weights_NMSE_dB: ...
-  decomposition_mac: ...
-  reconstruction_mac: ...
+[result] tensor_train_svd / data:channel
+------------------------------------------------------------------------
+Config
+  method         tensor_train_svd
+  reconstructor  sketch_edge
+  output         ...
+Compression Metrics
+  channel_CR       ...
+  channel_RMSE     ...
+  channel_NMSE     ...
+  channel_NMSE_dB  ...
+Compression Compute
+  decomposition_mac      ...
+  reconstruction_mid_mac ...
+  reconstruction_mac     ...
+EZF Compute
+  ezf_mac                       ...
+  dense_ezf_mac                 ...
+  calculation_expansion_ratio   ...
+------------------------------------------------------------------------
 ```
 
-杈撳嚭鐩綍浣嶄簬锛?
+`weights` 只包含 Compression 结果：
+
 ```text
-experiments/mvp/multirun/<timestamp>/<job_id>/
+[result] tensor_train_svd / data:weights
+------------------------------------------------------------------------
+Compression Metrics
+  weights_CR       ...
+  weights_RMSE     ...
+  weights_NMSE     ...
+  weights_NMSE_dB  ...
+Compression Compute
+  decomposition_mac   ...
+  reconstruction_mac  ...
+------------------------------------------------------------------------
 ```
 
-鍏朵腑锛?
-- `0/` 閫氬父瀵瑰簲 `channel`
-- `1/` 閫氬父瀵瑰簲 `weights`
+输出目录位于：
 
-姣忎釜 job 鐩綍涓嬩細鏈夛細
+```text
+experiments/<exp>/multirun/<timestamp>/<job_id>/
+```
+
+每个 job 目录下会有：
 
 ```text
 eval.json
@@ -107,151 +123,182 @@ config.json
 .hydra/
 ```
 
-涓昏鐪?`eval.json` 鍗冲彲锛宍config.json` 璁板綍鏈杩愯閰嶇疆銆?
-## 4. 涓€娆″疄楠岀殑瀹屾暣娴佺▼
+`eval.json` 按任务保存结果：
 
-涓€娆?job 鐨勪富鍏ュ彛鏄細
+```json
+{
+  "compression": {},
+  "ezf": {}
+}
+```
+
+其中 `weights` job 只有 `compression`。
+
+## 4. 一次实验的完整流程
+
+一次 job 的主入口是：
 
 ```text
 experiments/run.py
 ```
 
-鏍稿績娴佺▼濡備笅锛?
+核心流程如下：
+
 ```text
-Hydra 閰嶇疆
+Hydra 配置
   -> instantiate data
   -> instantiate method
-  -> instantiate task
   -> instantiate reconstructor
-  -> task.setup(...)
-  -> task.run()
-  -> 淇濆瓨 eval/config
+  -> CompressTask.setup(...)
+  -> CompressTask.run()
+  -> 如果 data 是 channel，再执行 EZFTask.run()
+  -> 保存 eval/config
 ```
 
-### 4.1 鏁版嵁闃舵
+### 4.1 数据阶段
 
-鏁版嵁绫讳负锛?
+数据类为：
+
 ```text
 src.data.Data
 ```
 
-瀹冭礋璐ｏ細
+它负责：
 
-1. 璇诲彇缂撳瓨鎴栧師濮?MATLAB 鏂囦欢銆?2. 寰楀埌 `channel` 鍜?`weights` 寮犻噺銆?3. 鏋勫缓 `weights` 鏃跺悓姝ョ粺璁?`ezf_mac`銆?4. 閫氳繃 `get_data()` 鍚戜换鍔¤繑鍥?`Tensor`銆?
-鏁版嵁杈撳嚭鐨?`Tensor` 鍖呭惈锛?
+1. 读取缓存或原始 MATLAB 文件。
+2. 得到 `channel` 和 `weights` 张量。
+3. 构建 `weights` 时同步统计稠密 EZF 的 `ezf_mac`。
+4. 通过 `get_data()` 向任务返回 `Tensor`。
+
+数据输出的 `Tensor` 包含：
+
 ```python
 Tensor(shape=..., dense=...)
 ```
 
-### 4.2 Method 鍒嗚В闃舵
+### 4.2 Method 分解阶段
 
-method 绫讳负锛?
-```text
-src.methods.TensorRingSVDCompression
-```
-
-浠诲姟浼氳皟鐢細
+任务会调用：
 
 ```python
-method.fit(data_fit)
+method.fit(data)
 ```
 
-method 鐨?`fit()` 鐢卞熀绫昏礋璐ｏ紝瀹冧細璋冪敤瀛愮被 `_fit()`锛屽苟鑷姩璁板綍锛?
+method 的 `fit()` 由基类负责，它会调用子类 `_fit()`，并自动记录：
+
 ```python
 self.last_stats["decomposition_mac"]
 ```
 
-濡傛灉浣犳柊澧?method锛屽垎瑙ｉ樁娈电殑閫氱敤涔樺姞璁＄畻搴斾娇鐢?`self.ops` 鎻愪緵鐨勫甫缁熻绠楀瓙锛涙柟娉曠嫭鏈夋搷浣滃缓璁湪瀵瑰簲 method 鏂囦欢涓畾涔変笓灞?`Ops(MACounter)` 瀛愮被锛屽苟鍦?method 绫讳笂澹版槑 `ops_cls`銆傚鏋滀笉澹版槑锛屽熀绫讳細浣跨敤榛樿 `MACounter`銆?
-### 4.3 閲嶅缓闃舵
+如果你新增 method，分解阶段的通用乘加计算应使用 `self.ops` 提供的带统计算子；方法独有操作建议在对应 method 文件中定义专属 `Ops(MACounter)` 子类，并在 method 类上声明 `ops_cls`。如果不声明，基类会使用默认 `MACounter`。
 
-褰撳墠閲嶅缓鍣ㄤ负锛?
-```text
-src.reconstructors.ExactTNCReconstructor
-```
+### 4.3 重建阶段
 
-method 闇€瑕佹彁渚涳細
+method 需要提供：
 
 ```python
 get_tensor_network()
 ```
 
-閲嶅缓鍣ㄤ細 contract 杩欎釜 `TensorNetwork`锛屽苟璁板綍锛?
+重建器会 contract 这个 `TensorNetwork`，并记录：
+
 ```text
 reconstruction_mac
 ```
 
-閲嶅缓 MAC 鍦?`src.types.TensorNetwork` 涓熀浜?`opt_einsum.contract_path` 浼扮畻銆?
-### 4.4 鎸囨爣闃舵
+重建 MAC 在 `src.types.TensorNetwork` 中基于 `opt_einsum.contract_path` 估算。使用 `SketchEdgeReconstructor` 时，重建器还会额外记录 sketch 相关 MAC。
 
-浠诲姟绫讳负锛?
+### 4.4 压缩任务
+
+任务类为：
+
 ```text
 src.tasks.CompressTask
 ```
 
-瀹冧細璁＄畻锛?
-- 鍘嬬缉鐜囷細`CR`
-- 閲嶅缓璇樊锛歚RMSE`
-- 褰掍竴鍖栬宸細`NMSE`
-- dB 褰㈠紡璇樊锛歚NMSE_dB`
+它会计算：
 
-鐒跺悗鍚堝苟锛?
-- data stats锛屼緥濡?`ezf_mac`
-- method stats锛屼緥濡?`decomposition_mac`
-- reconstructor stats锛屼緥濡?`reconstruction_mac`
+- 压缩率：`CR`
+- 重建误差：`RMSE`
+- 归一化误差：`NMSE`
+- dB 形式误差：`NMSE_dB`
 
-褰撳綋鍓嶅紶閲忔槸 `channel` 鏃讹紝杩樹細浣跨敤 `ezf_mac` 璁＄畻锛?
+然后合并：
+
+- method stats，例如 `decomposition_mac`
+- reconstructor stats，例如 `reconstruction_mac`
+
+### 4.5 EZF 任务
+
+任务类为：
+
+```text
+src.tasks.EZFTask
+```
+
+`EZFTask` 要求 method 已经完成 `fit()`，不会重复分解。当前基线路线仍然是：
+
+```text
+压缩分解 -> 重建完整 channel -> 稠密 EZF
+```
+
+计算膨胀率为：
+
 $$
 \texttt{calculation\_expansion\_ratio}
 =
 \frac{
-\texttt{decomposition\_mac\_count}
+\texttt{decomposition\_mac}
 +
-\texttt{reconstruction\_mac\_count}
+\texttt{reconstruction\_mid\_mac}
 +
-\texttt{ezf\_mac\_count}
+\texttt{reconstruction\_mac}
++
+\texttt{dense\_ezf\_mac}
 }{
-\texttt{ezf\_mac\_count}
+\texttt{ezf\_mac}
 }
 $$
 
-## 5. 鏂板 Method 鐨勬楠?
-### 5.1 鏂板缓鏂规硶鏂囦欢
+后续要优化的方向，是让 `EZFTask` 直接基于 method fit 后得到的张量网络因子计算 EZF，减少或避免完整重建 `channel` 带来的 MAC。
 
-鍦細
+## 5. 新增 Method 的步骤
+
+### 5.1 新建方法文件
+
+在：
 
 ```text
 src/methods/
 ```
 
-涓嬫柊澧炴枃浠讹紝渚嬪锛?
+下新增文件，例如：
+
 ```text
 src/methods/my_method.py
 ```
 
-### 5.2 瀹炵幇鎺ュ彛
+### 5.2 实现接口
 
-鏂版柟娉曢渶瑕佺户鎵匡細
+新方法需要继承：
 
 ```python
 BaseMethod
 ```
 
-鑷冲皯瀹炵幇锛?
+至少实现：
+
 ```python
 def _fit(self, data: Tensor) -> None
-def get_factors(self) -> Mapping[str, Any]
 def get_tensor_network(self) -> TensorNetwork
 ```
 
-鏈€灏忕粨鏋勫涓嬶細
+最小结构如下：
 
 ```python
-from typing import Any, Mapping
-
 from src.methods.base import BaseMethod
 from src.methods.ops import MACounter
-from src.types import Tensor
-from src.types import TensorNetwork
+from src.types import Tensor, TensorNetwork
 
 
 class MyCompressionOps(MACounter):
@@ -264,52 +311,46 @@ class MyCompression(BaseMethod):
     ops_cls = MyCompressionOps
 
     def _fit(self, data: Tensor) -> None:
-        # TODO: 鍦ㄨ繖閲屽疄鐜板垎瑙ｉ€昏緫
-        # 闇€瑕佽鍏?MAC 鐨勯€氱敤鎿嶄綔閫氳繃 self.ops 鎻愪緵鐨勭畻瀛愭墽琛?
         self.factors = ...
-
-    def get_factors(self) -> Mapping[str, Any]:
-        if not self.fitted:
-            raise ValueError("Model must be fitted before accessing factors.")
-        return {"factors": self.factors}
 
     def get_tensor_network(self) -> TensorNetwork:
         if not self.fitted:
             raise ValueError("Model must be fitted before reconstruction.")
-        # TODO: 杩斿洖鐢卞垎瑙ｅ洜瀛愭瀯閫犵殑 TensorNetwork
         return ...
 ```
 
-娉ㄦ剰锛?
-- 涓嶉渶瑕佽嚜宸卞啓 `get_num_params()`銆?- 鐖剁被浼氭牴鎹?`get_factors()` 鑷姩缁熻鍙傛暟閲忋€?- `get_tensor_network()` 鐨勮緭鍑虹淮搴﹀繀椤诲拰鍘熷寮犻噺涓€鑷淬€?
-### 5.3 瀵煎嚭鏂规硶
+注意：
 
-缂栬緫锛?
+- 不需要自己写 `get_num_params()`。
+- 父类会根据 `get_tensor_network()` 自动统计参数量。
+- `get_tensor_network()` 的输出维度必须和原始张量一致。
+
+### 5.3 导出方法
+
+编辑：
+
 ```text
 src/methods/__init__.py
 ```
 
-鍔犲叆锛?
+加入：
+
 ```python
 from .my_method import MyCompression
 ```
 
-骞跺姞鍏?`__all__`锛?
-```python
-__all__ = [
-    "TensorRingSVDCompression",
-    "MyCompression",
-]
-```
+并加入 `__all__`。
 
-### 5.4 娉ㄥ唽 Hydra 閰嶇疆
+### 5.4 注册 Hydra 配置
 
-缂栬緫锛?
+编辑：
+
 ```text
 experiments/conf.py
 ```
 
-鏂板閰嶇疆锛?
+新增配置：
+
 ```python
 @dataclass
 class MyCompressionCfg(MethodCfg):
@@ -318,75 +359,89 @@ class MyCompressionCfg(MethodCfg):
     rank: int = 8
 ```
 
-鐒跺悗鍦?`register_configs()` 鐨?`cfg_list` 涓姞鍏ワ細
+然后在 `register_configs()` 的 `cfg_list` 中加入：
 
 ```python
 MyCompressionCfg
 ```
 
-### 5.5 淇敼 MVP 鑴氭湰
+### 5.5 修改实验脚本
 
-缂栬緫锛?
+可以复制一个现有脚本，例如：
+
 ```text
-experiments/mvp/run.ps1
+experiments\tensor_train_svd\run.ps1
 ```
 
-鎶婏細
+然后把：
 
 ```powershell
-"method=tensor_ring_svd"
+"method=tensor_train_svd"
 ```
 
-鏀规垚锛?
+改成：
+
 ```powershell
 "method=my_method"
 ```
 
-濡傛灉鏂版柟娉曢渶瑕侀澶栧弬鏁帮紝涔熷湪 `$Overrides` 涓姞鍏ワ紝渚嬪锛?
+如果新方法需要额外参数，也在 `$Overrides` 中加入，例如：
+
 ```powershell
 "method.rank=8"
 ```
 
-### 5.6 杩愯瀹為獙
+### 5.6 运行实验
 
-鍐嶆鎵ц锛?
-```powershell
-powershell -ExecutionPolicy Bypass -File experiments\mvp\run.ps1
-```
+再次执行对应脚本并查看：
 
-鏌ョ湅锛?
 ```text
-experiments/mvp/multirun/<timestamp>/<job_id>/eval.json
+experiments/<exp>/multirun/<timestamp>/<job_id>/eval.json
 ```
 
-## 6. 鏂版柟娉曡嚜妫€娓呭崟
+## 6. 新方法自检清单
 
-鏂板 method 鍚庯紝璇风‘璁わ細
+新增 method 后，请确认：
 
-- `fit(data)` 鑳芥甯歌繍琛屻€?- 瀛愮被瀹炵幇 `_fit(data)`锛屼笉瑕佽鍐?`fit(data)`銆?- `_fit(data)` 涓渶瑕佽鍏?MAC 鐨勬搷浣滀娇鐢?`self.ops`锛涙柟娉曠嫭鏈夋搷浣滈€氳繃涓撳睘 `Ops(MACounter)` 瀛愮被琛ュ厖锛屽苟鍦?method 绫讳笂澹版槑 `ops_cls`銆?- 鍩虹被浼氳嚜鍔ㄨ缃?`self.fitted = True` 鍜?`self.last_stats["decomposition_mac"]`銆?- `get_factors()` 杩斿洖瀛楀吀锛屼笖鍖呭惈鎵€鏈夊垎瑙ｅ洜瀛愩€?- `get_tensor_network()` 杩斿洖鍚堟硶鐨?`TensorNetwork`銆?- `get_num_params()` 涓嶉渶瑕佸瓙绫诲疄鐜般€?- `src/methods/__init__.py` 宸插鍑烘柊绫汇€?- `experiments/conf.py` 宸叉敞鍐屾柊閰嶇疆銆?- `experiments/mvp/run.ps1` 宸插垏鎹㈠埌鏂?method銆?- MVP 鑳藉悓鏃惰窇閫?`channel` 鍜?`weights` 涓や釜 job銆?
-## 7. 甯歌闂
+- `fit(data)` 能正常运行。
+- 子类实现 `_fit(data)`，不要覆写 `fit(data)`。
+- `_fit(data)` 中需要计入 MAC 的操作使用 `self.ops`；方法独有操作通过专属 `Ops(MACounter)` 子类补充，并在 method 类上声明 `ops_cls`。
+- 基类会自动设置 `self.fitted = True` 和 `self.last_stats["decomposition_mac"]`。
+- `get_tensor_network()` 返回合法的 `TensorNetwork`。
+- `get_num_params()` 不需要子类实现。
+- `src/methods/__init__.py` 已导出新类。
+- `experiments/conf.py` 已注册新配置。
+- 实验脚本已切换到新 method。
+- `channel` 和 `weights` 两个 job 都能跑通。
 
-### 鎵句笉鍒?method target
+## 7. 常见问题
 
-濡傛灉 Hydra 鎶ワ細
+### 找不到 method target
+
+如果 Hydra 报：
 
 ```text
 Error locating target 'src.methods.XXX'
 ```
 
-閫氬父鏄細
+通常是：
 
-- 娌℃湁鍦?`src/methods/__init__.py` 涓鍑?- `_target_` 鍐欓敊
-- 绫诲悕鍜岄厤缃笉涓€鑷?
-### 鍙傛暟閲忎笉瀵?
-妫€鏌?`get_factors()` 鏄惁杩斿洖浜嗘墍鏈夊帇缂╁洜瀛愩€?
-鐖剁被鍙細缁熻 `get_factors()` 杩斿洖鍐呭涓殑鏁扮粍銆?
-### decomposition_mac 涓?0
+- 没有在 `src/methods/__init__.py` 中导出
+- `_target_` 写错
+- 类名和配置不一致
 
-妫€鏌?`_fit()` 涓渶瑕佽鍏?MAC 鐨勬搷浣滄槸鍚︿娇鐢ㄤ簡 `self.ops`锛屼互鍙?method 濡傛灉鏈変笓灞?ops锛屾槸鍚﹀０鏄庝簡 `ops_cls`銆?
-### 閲嶅缓 shape 涓嶄竴鑷?
-妫€鏌?`get_tensor_network()` 鐨勶細
+### 参数量不对
 
-- 姣忎釜 `TensorNetworkNode.indices`
+检查 `get_tensor_network()` 返回的节点是否包含所有压缩因子。
+
+### decomposition_mac 为 0
+
+检查 `_fit()` 中需要计入 MAC 的操作是否使用了 `self.ops`，以及 method 如果有专属 ops，是否声明了 `ops_cls`。
+
+### 重建 shape 不一致
+
+检查 `get_tensor_network()` 的：
+
+- 每个 `TensorNetworkNode.indices`
 - `output_indices`
-- 姣忎釜鑺傜偣 tensor 鐨勭淮搴﹀拰绱㈠紩鏁伴噺鏄惁涓€鑷?
+- 每个节点 tensor 的维度和索引数量是否一致

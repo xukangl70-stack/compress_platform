@@ -50,6 +50,7 @@ class Data:
         self.shape_cfg.validate()
         self.channel: Array
         self.weights: Array
+        self.v: Array
         self.ezf_mac: int
         self._make_data()
 
@@ -62,13 +63,15 @@ class Data:
             cached = load_cached_data(cache_path)
             self.channel = cached.channel
             self.weights = cached.weights
+            self.v = cached.v
             self.ezf_mac = cached.ezf_mac
             return
 
-        channel, weights, ezf_mac = self._preprocess_raw_data(Path(self.cfg["path"]), self.shape_cfg)
-        save_cache(cache_path, channel=channel, weights=weights, ezf_mac=ezf_mac)
+        channel, weights, v, ezf_mac = self._preprocess_raw_data(Path(self.cfg["path"]), self.shape_cfg)
+        save_cache(cache_path, channel=channel, weights=weights, v=v, ezf_mac=ezf_mac)
         self.channel = channel
         self.weights = weights
+        self.v = v
         self.ezf_mac = ezf_mac
 
     def get_data(self) -> Tensor:
@@ -86,6 +89,9 @@ class Data:
 
     def get_weights(self) -> Tensor:
         return Tensor(shape=self.weights.shape, dense=self.weights)
+
+    def get_v(self) -> Tensor:
+        return Tensor(shape=self.v.shape, dense=self.v)
 
     def get_ezf_mac(self) -> int:
         return int(self.ezf_mac)
@@ -107,7 +113,7 @@ class Data:
             alpha=float(cfg["alpha"]),
         )
 
-    def _preprocess_raw_data(self, path: Path, shape: DataShape) -> tuple[np.ndarray, np.ndarray, int]:
+    def _preprocess_raw_data(self, path: Path, shape: DataShape) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
         if not path.exists():
             raise FileNotFoundError(f"Raw MATLAB data file not found: {path}")
 
@@ -124,6 +130,10 @@ class Data:
                 (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_streams, shape.num_tx),
                 dtype=np.complex128,
             )
+            v = np.zeros(
+                (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_rx, shape.num_streams),
+                dtype=np.complex128,
+            )
 
             for time_idx in range(shape.num_time):
                 for rbg_idx in range(shape.num_rbgs):
@@ -134,17 +144,20 @@ class Data:
                         raw_chunk = read_raw_chunk(user_dataset, time_idx, subc_slice)
                         h_bar = raw_chunk.mean(axis=2)
                         channel[time_idx, rbg_idx, user_idx] = h_bar
-                        su_precoders.append(compute_su_precoder(raw_chunk, h_bar, shape.num_streams, counter))
+                        w_i, v_s = compute_su_precoder(raw_chunk, h_bar, shape.num_streams, counter)
+                        su_precoders.append(w_i)
+                        v[time_idx, rbg_idx, user_idx] = v_s
 
                     weights[time_idx, rbg_idx] = compute_mu_precoder(su_precoders, shape, counter)
 
-            return channel, weights, int(counter.mac)
+            return channel, weights, v, int(counter.mac)
 
 
 @dataclass(frozen=True)
 class CachedData:
     channel: Array
     weights: Array
+    v: Array
     ezf_mac: int
 
 
@@ -152,7 +165,7 @@ def load_cached_data(cache_path: Path) -> CachedData:
     if not cache_path.exists():
         raise FileNotFoundError(f"Cached data file not found: {cache_path}")
     with np.load(cache_path) as cached:
-        missing_keys = {"channel", "weights"} - set(cached.files)
+        missing_keys = {"channel", "weights", "v"} - set(cached.files)
         if missing_keys:
             raise KeyError(f"Cached data file is missing keys: {sorted(missing_keys)}. Regenerate the cache.")
         if "ezf_mac" not in cached.files:
@@ -161,16 +174,18 @@ def load_cached_data(cache_path: Path) -> CachedData:
         return CachedData(
             channel=np.array(cached["channel"], copy=True),
             weights=np.array(cached["weights"], copy=True),
+            v=np.array(cached["v"], copy=True),
             ezf_mac=ezf_mac,
         )
 
 
-def save_cache(cache_path: Path, *, channel: np.ndarray, weights: np.ndarray, ezf_mac: int) -> None:
+def save_cache(cache_path: Path, *, channel: np.ndarray, weights: np.ndarray, v: np.ndarray, ezf_mac: int) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         cache_path,
         channel=channel,
         weights=weights,
+        v=v,
         ezf_mac=np.array(int(ezf_mac), dtype=np.int64),
     )
 
@@ -210,14 +225,16 @@ def compute_su_precoder(
     h_bar: np.ndarray,
     num_streams: int,
     counter: MACounter,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     covariance = counter.einsum("abc,dbc->ad", raw_chunk, raw_chunk.conj())
     _, _, vh = counter.svd(covariance, full_matrices=True)
-    w_su = counter.matmul(h_bar.conj().T, vh.conj().T)
+    v = vh.conj().T
+    v_s = v[:, :num_streams]
+    w_su = counter.matmul(h_bar.conj().T, v)
     w_i = w_su[:, :num_streams]
     norms = np.linalg.norm(w_i, axis=0, keepdims=True)
     norms = np.where(norms == 0.0, 1.0, norms)
-    return w_i / norms
+    return w_i / norms, v_s
 
 
 def compute_mu_precoder(
