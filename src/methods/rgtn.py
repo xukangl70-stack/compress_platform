@@ -658,7 +658,7 @@ class RGTNCompression(BaseMethod):
         self.model = None
         self.best_solution = None
         self.reconstruction_dense = None
-
+        self.fitted = False
 
 
     def _fit(self, data: Tensor) -> None:
@@ -781,6 +781,7 @@ class RGTNCompression(BaseMethod):
                 "ezf_mac": int(ezf_mac),
             }
         )
+        self.fitted = True
 
     def get_tensor_network(self) -> TensorNetwork:
         """

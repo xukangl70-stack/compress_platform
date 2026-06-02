@@ -114,6 +114,7 @@ class Data:
         )
 
     def _preprocess_raw_data(self, path: Path, shape: DataShape) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+        print(f"[Data] raw path = {path}")
         if not path.exists():
             raise FileNotFoundError(f"Raw MATLAB data file not found: {path}")
 
