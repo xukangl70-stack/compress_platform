@@ -32,6 +32,7 @@ class CompressTask(BaseTask):
     def evaluate(self) -> dict:
         if self.method is None or self.dataset is None or self.reconstructor is None:
             raise ValueError("Method, data, and reconstructor must be set before evaluation.")
+
         data = self.dataset.get_data()
         size = self.dataset.get_size()
         tensor_name = self.dataset.get_name()
@@ -47,4 +48,5 @@ class CompressTask(BaseTask):
         eval.update(NMSE_dB(data, rec, tensor_name))
         eval.update(self.method.last_stats)
         eval.update(reconstructor.last_stats)
+
         return eval
