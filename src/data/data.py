@@ -2,13 +2,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import h5py
 import numpy as np
+
 from src.data.ops import MACounter
 from src.types import Array, Tensor
 
-import h5py
-
 SUPPORTED_TENSORS = {"channel", "weights"}
+CACHE_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,8 @@ class DataShape:
             raise ValueError("num_subc must be divisible by subc_per_rbg.")
         if self.num_sum <= 0 or self.num_sum > self.subc_per_rbg:
             raise ValueError("num_sum must be in (0, subc_per_rbg].")
+        if self.num_streams <= 0 or self.num_streams > self.num_rx:
+            raise ValueError("num_streams must be in (0, num_rx].")
         if self.subc_offset * 2 + self.num_sum != self.subc_per_rbg:
             raise ValueError("Centered subcarrier selection requires an even margin.")
 
@@ -50,7 +53,6 @@ class Data:
         self.shape_cfg.validate()
         self.channel: Array
         self.weights: Array
-        self.v: Array
         self.ezf_mac: int
         self._make_data()
 
@@ -59,19 +61,21 @@ class Data:
             raise ValueError(f"Unsupported tensor_name: {self.tensor_name}")
 
         cache_path = Path(self.cfg["cache_path"])
-        if bool(self.cfg["use_cache"]):
-            cached = load_cached_data(cache_path)
-            self.channel = cached.channel
-            self.weights = cached.weights
-            self.v = cached.v
-            self.ezf_mac = cached.ezf_mac
-            return
+        if bool(self.cfg["use_cache"]) and cache_path.exists():
+            try:
+                cached = load_cached_data(cache_path, self.shape_cfg)
+            except (KeyError, ValueError):
+                cached = None
+            if cached is not None:
+                self.channel = cached.channel
+                self.weights = cached.weights
+                self.ezf_mac = cached.ezf_mac
+                return
 
-        channel, weights, v, ezf_mac = self._preprocess_raw_data(Path(self.cfg["path"]), self.shape_cfg)
-        save_cache(cache_path, channel=channel, weights=weights, v=v, ezf_mac=ezf_mac)
+        channel, weights, ezf_mac = self._preprocess_raw_data(Path(self.cfg["path"]), self.shape_cfg)
+        save_cache(cache_path, channel=channel, weights=weights, ezf_mac=ezf_mac)
         self.channel = channel
         self.weights = weights
-        self.v = v
         self.ezf_mac = ezf_mac
 
     def get_data(self) -> Tensor:
@@ -89,9 +93,6 @@ class Data:
 
     def get_weights(self) -> Tensor:
         return Tensor(shape=self.weights.shape, dense=self.weights)
-
-    def get_v(self) -> Tensor:
-        return Tensor(shape=self.v.shape, dense=self.v)
 
     def get_ezf_mac(self) -> int:
         return int(self.ezf_mac)
@@ -113,79 +114,94 @@ class Data:
             alpha=float(cfg["alpha"]),
         )
 
-    def _preprocess_raw_data(self, path: Path, shape: DataShape) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+    def _preprocess_raw_data(self, path: Path, shape: DataShape) -> tuple[np.ndarray, np.ndarray, int]:
         if not path.exists():
             raise FileNotFoundError(f"Raw MATLAB data file not found: {path}")
 
         with h5py.File(path, "r") as handle:
             user_datasets = load_user_datasets(handle, shape)
-
             counter = MACounter()
 
-            channel = np.zeros(
-                (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_rx, shape.num_tx),
-                dtype=np.complex128,
-            )
-            weights = np.zeros(
-                (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_streams, shape.num_tx),
-                dtype=np.complex128,
-            )
-            v = np.zeros(
-                (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_rx, shape.num_streams),
-                dtype=np.complex128,
-            )
+            channel = np.zeros(channel_shape(shape), dtype=np.complex128)
+            weights = np.zeros(weights_shape(shape), dtype=np.complex128)
 
             for time_idx in range(shape.num_time):
                 for rbg_idx in range(shape.num_rbgs):
-                    subc_slice = rbg_subcarrier_slice(rbg_idx, shape)
+                    full_slice = rbg_full_subcarrier_slice(rbg_idx, shape)
+                    selected_start = shape.subc_offset
+                    selected_stop = selected_start + shape.num_sum
                     su_precoders = []
 
                     for user_idx, user_dataset in enumerate(user_datasets):
-                        raw_chunk = read_raw_chunk(user_dataset, time_idx, subc_slice)
-                        h_bar = raw_chunk.mean(axis=2)
-                        channel[time_idx, rbg_idx, user_idx] = h_bar
-                        w_i, v_s = compute_su_precoder(raw_chunk, h_bar, shape.num_streams, counter)
-                        su_precoders.append(w_i)
-                        v[time_idx, rbg_idx, user_idx] = v_s
+                        raw_rbg = read_raw_chunk(user_dataset, time_idx, full_slice)
+                        channel[user_idx, time_idx, rbg_idx] = raw_rbg
 
-                    weights[time_idx, rbg_idx] = compute_mu_precoder(su_precoders, shape, counter)
+                        raw_selected = raw_rbg[selected_start:selected_stop]
+                        h_bar = raw_selected.mean(axis=0)
+                        su_precoders.append(compute_su_precoder(raw_selected, h_bar, shape.num_streams, counter))
 
-            return channel, weights, v, int(counter.mac)
+                    weights[:, time_idx, rbg_idx] = compute_mu_precoder(su_precoders, shape, counter)
+
+            return channel, weights, int(counter.mac)
 
 
 @dataclass(frozen=True)
 class CachedData:
     channel: Array
     weights: Array
-    v: Array
     ezf_mac: int
 
 
-def load_cached_data(cache_path: Path) -> CachedData:
+def channel_shape(shape: DataShape) -> tuple[int, int, int, int, int, int]:
+    return (
+        shape.num_users,
+        shape.num_time,
+        shape.num_rbgs,
+        shape.subc_per_rbg,
+        shape.num_tx,
+        shape.num_rx,
+    )
+
+
+def weights_shape(shape: DataShape) -> tuple[int, int, int, int, int]:
+    return (
+        shape.num_users,
+        shape.num_time,
+        shape.num_rbgs,
+        shape.num_tx,
+        shape.num_streams,
+    )
+
+
+def load_cached_data(cache_path: Path, shape: DataShape) -> CachedData:
     if not cache_path.exists():
         raise FileNotFoundError(f"Cached data file not found: {cache_path}")
     with np.load(cache_path) as cached:
-        missing_keys = {"channel", "weights", "v"} - set(cached.files)
+        missing_keys = {"cache_version", "channel", "weights", "ezf_mac"} - set(cached.files)
         if missing_keys:
             raise KeyError(f"Cached data file is missing keys: {sorted(missing_keys)}. Regenerate the cache.")
-        if "ezf_mac" not in cached.files:
-            raise KeyError("Cached data file is missing key: 'ezf_mac'. Regenerate the cache.")
-        ezf_mac = int(cached["ezf_mac"])
-        return CachedData(
-            channel=np.array(cached["channel"], copy=True),
-            weights=np.array(cached["weights"], copy=True),
-            v=np.array(cached["v"], copy=True),
-            ezf_mac=ezf_mac,
-        )
+
+        cache_version = int(cached["cache_version"])
+        if cache_version != CACHE_VERSION:
+            raise ValueError(f"Cached data version {cache_version} does not match expected {CACHE_VERSION}.")
+
+        channel = np.array(cached["channel"], copy=True)
+        weights = np.array(cached["weights"], copy=True)
+        if channel.shape != channel_shape(shape):
+            raise ValueError(f"Cached channel shape {channel.shape} does not match expected {channel_shape(shape)}.")
+        if weights.shape != weights_shape(shape):
+            raise ValueError(f"Cached weights shape {weights.shape} does not match expected {weights_shape(shape)}.")
+
+        return CachedData(channel=channel, weights=weights, ezf_mac=int(cached["ezf_mac"]))
 
 
-def save_cache(cache_path: Path, *, channel: np.ndarray, weights: np.ndarray, v: np.ndarray, ezf_mac: int) -> None:
+def save_cache(cache_path: Path, *, channel: np.ndarray, weights: np.ndarray, ezf_mac: int) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         cache_path,
+        cache_version=np.array(CACHE_VERSION, dtype=np.int64),
         channel=channel,
         weights=weights,
-        v=v,
         ezf_mac=np.array(int(ezf_mac), dtype=np.int64),
     )
 
@@ -203,6 +219,11 @@ def load_user_datasets(handle: Any, shape: DataShape) -> list[Any]:
     return user_datasets
 
 
+def rbg_full_subcarrier_slice(rbg_idx: int, shape: DataShape) -> slice:
+    start = rbg_idx * shape.subc_per_rbg
+    return slice(start, start + shape.subc_per_rbg)
+
+
 def rbg_subcarrier_slice(rbg_idx: int, shape: DataShape) -> slice:
     start = rbg_idx * shape.subc_per_rbg + shape.subc_offset
     return slice(start, start + shape.num_sum)
@@ -216,8 +237,7 @@ def to_complex(array: np.ndarray) -> np.ndarray:
 
 
 def read_raw_chunk(user_dataset: Any, time_idx: int, subc_slice: slice) -> np.ndarray:
-    raw = to_complex(np.asarray(user_dataset[time_idx, subc_slice, :, :]))
-    return np.transpose(raw, (2, 1, 0))
+    return to_complex(np.asarray(user_dataset[time_idx, subc_slice, :, :]))
 
 
 def compute_su_precoder(
@@ -225,16 +245,15 @@ def compute_su_precoder(
     h_bar: np.ndarray,
     num_streams: int,
     counter: MACounter,
-) -> tuple[np.ndarray, np.ndarray]:
-    covariance = counter.einsum("abc,dbc->ad", raw_chunk, raw_chunk.conj())
+) -> np.ndarray:
+    covariance = counter.einsum("nta,ntb->ab", raw_chunk.conj(), raw_chunk)
     _, _, vh = counter.svd(covariance, full_matrices=True)
     v = vh.conj().T
-    v_s = v[:, :num_streams]
-    w_su = counter.matmul(h_bar.conj().T, v)
+    w_su = counter.matmul(h_bar, v)
     w_i = w_su[:, :num_streams]
     norms = np.linalg.norm(w_i, axis=0, keepdims=True)
     norms = np.where(norms == 0.0, 1.0, norms)
-    return w_i / norms, v_s
+    return w_i / norms
 
 
 def compute_mu_precoder(
@@ -248,4 +267,4 @@ def compute_mu_precoder(
     regularized_gram += shape.alpha * np.eye(h_tilde.shape[0], dtype=np.complex128)
     inverse = counter.inverse(regularized_gram)
     w_mu = counter.matmul(h_tilde.conj().T, inverse).T
-    return w_mu.reshape(shape.num_users, shape.num_streams, shape.num_tx)
+    return w_mu.reshape(shape.num_users, shape.num_streams, shape.num_tx).transpose(0, 2, 1)
