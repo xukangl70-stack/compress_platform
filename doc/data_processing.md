@@ -1,4 +1,4 @@
-# 数据处理与 EZF MAC 统计说明
+# 数据处理
 
 本文档说明 `Data` 如何从原始信道文件得到 `channel` 和 `weights` 张量，以及 `ezf_mac_count` 统计了哪些计算。
 
@@ -7,7 +7,7 @@
 原始 MATLAB 文件中每个用户的信道数据形状为：
 
 ```text
-(time, subcarrier, tx, rx)
+(时间, 子载波, 发射端, 接收端)
 ```
 
 代码读取后会转置为：
@@ -21,153 +21,93 @@ $$
 - $u$ 表示用户索引
 - $t$ 表示时间索引
 - $k$ 表示子载波索引
-- $N_{\mathrm{rx}} = \texttt{num\_rx}$
-- $N_{\mathrm{tx}} = \texttt{num\_tx}$
-- $U = \texttt{num\_users}$
+- rx 表示接受端
+- tx 表示发射端
 
-当前默认配置为：
+当前配置为：
 
 $$
 U = 16,\quad
+T = 8,\quad
+K = 816,\quad
 N_{\mathrm{rx}} = 4,\quad
 N_{\mathrm{tx}} = 256
 $$
 
-$$
-N_{\mathrm{subc}} = 816,\quad
-N_{\mathrm{subc/rbg}} = 48,\quad
-N_{\mathrm{sum}} = 12,\quad
-N_{\mathrm{time}} = 8
-$$
+每个 RBG 含 48 个子载波（共K个子载波，因此有17个RBG，第1个RBG包含子载波 1 ~ 48）
 
-每个 RBG 含 $N_{\mathrm{subc/rbg}} = 48$ 个子载波。为了降低计算量，每个 RBG 只取中间 $N_{\mathrm{sum}} = 12$ 个子载波参与计算。
+为了降低计算量，每个 RBG 只取中间 $N_{sum}$ 个子载波参与计算（后续计算，每个RBG只取其中$N_{sum}$个子载波）
 
-RBG 数量为：
-
+当前配置为：
 $$
-N_{\mathrm{rbg}} =
-\frac{N_{\mathrm{subc}}}{N_{\mathrm{subc/rbg}}}
+N_{sum}=12
 $$
 
-默认配置下：
 
-$$
-N_{\mathrm{rbg}} = \frac{816}{48} = 17
-$$
+## 信道 $\mathcal{H}$ 张量
 
-## Channel 张量
+$\mathcal{H}$ 张量是从原始多子载波信道中整理出来的平均信道。
 
-对每个时间 $t$、RBG $r$、用户 $u$，取该 RBG 中间的 $N_{\mathrm{sum}}$ 个子载波信道：
+处理过程很简单：对每个时间点、每个 RBG、每个用户，代码取该 RBG 中间的 $N_{sum}$ 个子载波；每个子载波都有一个 `4 x 256` 的信道矩阵。然后把这 $N_{sum}$ 个矩阵逐元素求平均，得到一个新的 `4 x 256` 矩阵。
 
-$$
-H_{t,r,u,k} \in \mathbb{C}^{N_{\mathrm{rx}} \times N_{\mathrm{tx}}},
-\quad k = 1,\ldots,N_{\mathrm{sum}}
-$$
-
-然后对子载波求平均：
-
-$$
-\bar{H}_{t,r,u}
-=
-\frac{1}{N_{\mathrm{sum}}}
-\sum_{k=1}^{N_{\mathrm{sum}}} H_{t,r,u,k}
-$$
-
-得到：
-
-$$
-\texttt{channel}[t,r,u] = \bar{H}_{t,r,u}
-$$
-
-`channel` 张量形状为：
+这个平均后的矩阵就是 $\mathcal{H}$ 在对应位置保存的内容。换句话说，当固定某个时间、RBG 和用户时，$\mathcal{H}$ 的这一片就是该位置的平均信道矩阵：
 
 ```text
-(num_time, num_rbg, num_users, num_rx, num_tx)
+H[时间, RBG, 用户] = 该位置 N_sum 个子载波信道矩阵的平均值
 ```
 
-默认配置下：
+所以 $\mathcal{H}$ 不再保存 RBG 内每个子载波的原始信道，而是每个 RBG 只保留一个平均后的信道矩阵。最终张量形状为 $(T, N_{rbg}, U, N_{rx}, N_{tx})$
 
-```text
-(8, 17, 16, 4, 256)
-```
+默认配置下 (8, 17, 16, 4, 256)
 
-## SU Precoder
 
-对每个时间 $t$、RBG $r$、用户 $u$，先根据该用户的多个子载波信道构造接收端相关矩阵：
 
-$$
-R_{t,r,u}
-=
-\sum_{k=1}^{N_{\mathrm{sum}}}
-H_{t,r,u,k} H_{t,r,u,k}^{H}
-$$
+## 单用户预编码
 
-其中：
+单用户预编码也是逐个时间、逐个 RBG、逐个用户计算的。对某个固定位置，代码会同时用到两类信道信息：该 RBG 中间 $N_{sum}$ 个子载波的原始信道，以及 $\mathcal{H}$ 张量在当前位置的切片。这个切片就是上一节得到的平均信道矩阵。
+
+首先，代码用这 $N_{sum}$ 个子载波信道构造接收端相关矩阵：
 
 $$
-R_{t,r,u} \in \mathbb{C}^{N_{\mathrm{rx}} \times N_{\mathrm{rx}}}
+R = \sum_i H_i H_i^H
 $$
 
-然后对 $R_{t,r,u}$ 做 SVD：
+这里的 $H_i$ 是被选中的第 $i$ 个子载波信道矩阵。默认配置下，$H_i$ 的大小是 `4 x 256`，因此 $R$ 是一个 `4 x 4` 矩阵。
+
+然后对 $R$ 做 SVD：
 
 $$
-R_{t,r,u} = U \Sigma V^{H}
+R = U \Sigma V^H
 $$
 
-代码中使用右奇异向量矩阵：
+代码使用其中的 $V$ 作为该用户在当前 RBG 上的接收方向矩阵，并取 $V$ 的前 $N_{stream}$ 列作为实际使用的数据流方向。记为：
 
 $$
-V_{\mathrm{small}} = V
+V_s = [v_1, v_2, \ldots, v_{N_{stream}}]
 $$
 
-再使用平均信道构造单用户预编码：
+默认配置下，$N_{stream}=4$
 
+接着，取出 $\mathcal{H}$ 张量在当前位置的切片作为平均信道：
 $$
-W_{\mathrm{su}}
-=
-\bar{H}_{t,r,u}^{H} V_{\mathrm{small}}
-$$
-
-其中：
-
-$$
-\bar{H}_{t,r,u}^{H}
-\in
-\mathbb{C}^{N_{\mathrm{tx}} \times N_{\mathrm{rx}}}
+\bar{H} = \mathcal{H}[t, r, u]
 $$
 
-$$
-V_{\mathrm{small}}
-\in
-\mathbb{C}^{N_{\mathrm{rx}} \times N_{\mathrm{rx}}}
-$$
+并用它生成该用户实际参与 MU 拼接的单用户预编码矩阵：
 
 $$
-W_{\mathrm{su}}
-\in
-\mathbb{C}^{N_{\mathrm{tx}} \times N_{\mathrm{rx}}}
+W_i = \bar{H}^H V_s
 $$
 
-取前 $N_{\mathrm{stream}}$ 列并归一化：
+代码中实现为先计算完整的 $W_{\mathrm{su}}=\bar{H}^H V$，再取前 $N_{stream}$ 列；这和先取 $V$ 的前 $N_{stream}$ 列再相乘是等价的。最后，代码会对 $W_i$ 的每一列做归一化。
 
-$$
-W_i
-=
-\operatorname{normalize}
-\left(
-W_{\mathrm{su}}[:, 1:N_{\mathrm{stream}}]
-\right)
-$$
 
-默认配置下：
 
-$$
-W_i \in \mathbb{C}^{256 \times 4}
-$$
+## 多用户预编码 $\mathcal{W}$ 张量
 
-## MU / EZF Precoder
+多用户预编码会把同一个时间 $t$ 和 RBG $r$ 下的多个用户合在一起处理。上一节已经为每个用户得到了归一化后的 $W_i$。
 
-对同一个时间 $t$ 和 RBG $r$，把所有用户的 $W_i$ 拼接：
+对同一个时间和 RBG，代码把所有用户的 $W_i$ 按列拼接起来：
 
 $$
 W_{\mathrm{concat}}
@@ -175,29 +115,13 @@ W_{\mathrm{concat}}
 [W_1, W_2, \ldots, W_U]
 $$
 
-形状为：
-
-$$
-W_{\mathrm{concat}}
-\in
-\mathbb{C}^{N_{\mathrm{tx}} \times (U N_{\mathrm{stream}})}
-$$
-
-令：
+接着转成等效信道矩阵：
 
 $$
 \tilde{H} = W_{\mathrm{concat}}^{H}
 $$
 
-因此：
-
-$$
-\tilde{H}
-\in
-\mathbb{C}^{(U N_{\mathrm{stream}}) \times N_{\mathrm{tx}}}
-$$
-
-构造正则化 Gram 矩阵：
+之后构造正则化 Gram 矩阵：
 
 $$
 G
@@ -205,15 +129,7 @@ G
 \tilde{H}\tilde{H}^{H} + \alpha I
 $$
 
-其中：
-
-$$
-G
-\in
-\mathbb{C}^{(U N_{\mathrm{stream}}) \times (U N_{\mathrm{stream}})}
-$$
-
-然后计算 EZF / MU 预编码：
+其中 $\alpha I$ 是很小的正则项，用来提高求逆时的数值稳定性。最后计算 MU / EZF 预编码：
 
 $$
 W_{\mathrm{mu}}
@@ -223,228 +139,4 @@ W_{\mathrm{mu}}
 \right)^{T}
 $$
 
-最终 reshape 为：
-
-$$
-\texttt{weights}[t,r]
-\in
-\mathbb{C}^{U \times N_{\mathrm{stream}} \times N_{\mathrm{tx}}}
-$$
-
-整个 `weights` 张量形状为：
-
-```text
-(num_time, num_rbg, num_users, num_streams, num_tx)
-```
-
-默认配置下：
-
-```text
-(8, 17, 16, 4, 256)
-```
-
-## EZF MAC 统计范围
-
-`ezf_mac_count` 统计的是：从 `channel` 对应的原始多子载波信道计算 `weights` 时，EZF 流程中的主要乘加计算量。
-
-对每个时间 $t$ 和 RBG $r$，统计以下计算。
-
-### 1. 每个用户的 SU 计算
-
-对每个用户 $u$：
-
-构造相关矩阵：
-
-$$
-R = \sum_k H_k H_k^H
-$$
-
-对应 einsum：
-
-```text
-abc,dbc -> ad
-```
-
-该项 MAC 由 `opt_einsum.contract_path` 估算。
-
-对 $R \in \mathbb{C}^{N_{\mathrm{rx}} \times N_{\mathrm{rx}}}$ 做 SVD：
-
-$$
-R = U \Sigma V^H
-$$
-
-当前按截断 SVD 近似统计：
-
-$$
-\operatorname{MAC}_{\mathrm{svd}}
-\approx
-N_{\mathrm{rx}} N_{\mathrm{rx}} \operatorname{rank}
-$$
-
-其中：
-
-$$
-\operatorname{rank}
-=
-\min(N_{\mathrm{rx}}, N_{\mathrm{rx}})
-=
-N_{\mathrm{rx}}
-$$
-
-计算单用户预编码：
-
-$$
-W_{\mathrm{su}} = \bar{H}^{H}V
-$$
-
-矩阵乘法 MAC 为：
-
-$$
-\operatorname{MAC}_{\mathrm{su\_matmul}}
-=
-N_{\mathrm{tx}} N_{\mathrm{rx}} N_{\mathrm{rx}}
-$$
-
-### 2. 多用户 MU / EZF 计算
-
-令：
-
-$$
-S = U N_{\mathrm{stream}}
-$$
-
-默认配置下：
-
-$$
-S = 16 \times 4 = 64
-$$
-
-构造 Gram 矩阵：
-
-$$
-G = \tilde{H}\tilde{H}^{H} + \alpha I
-$$
-
-其中：
-
-$$
-\tilde{H} \in \mathbb{C}^{S \times N_{\mathrm{tx}}}
-$$
-
-矩阵乘法 MAC 为：
-
-$$
-\operatorname{MAC}_{\mathrm{gram}}
-=
-S N_{\mathrm{tx}} S
-$$
-
-求逆：
-
-$$
-G^{-1}
-$$
-
-当前按矩阵求逆近似统计：
-
-$$
-\operatorname{MAC}_{\mathrm{inv}}
-\approx
-S^3
-$$
-
-计算 MU 预编码：
-
-$$
-W_{\mathrm{mu}}
-=
-\left(
-\tilde{H}^{H}G^{-1}
-\right)^T
-$$
-
-矩阵乘法 MAC 为：
-
-$$
-\operatorname{MAC}_{\mathrm{mu}}
-=
-N_{\mathrm{tx}} S S
-$$
-
-## 总 EZF MAC
-
-对每个 $(t,r)$：
-
-$$
-\operatorname{MAC}_{\mathrm{SU,total}}
-=
-U
-\left(
-\operatorname{MAC}_{\mathrm{cov}}
-+
-\operatorname{MAC}_{\mathrm{svd}}
-+
-\operatorname{MAC}_{\mathrm{su\_matmul}}
-\right)
-$$
-
-$$
-\operatorname{MAC}_{\mathrm{MU,total}}
-=
-\operatorname{MAC}_{\mathrm{gram}}
-+
-\operatorname{MAC}_{\mathrm{inv}}
-+
-\operatorname{MAC}_{\mathrm{mu}}
-$$
-
-所以总计算量为：
-
-$$
-\texttt{ezf\_mac\_count}
-=
-N_{\mathrm{time}} N_{\mathrm{rbg}}
-\left(
-\operatorname{MAC}_{\mathrm{SU,total}}
-+
-\operatorname{MAC}_{\mathrm{MU,total}}
-\right)
-$$
-
-默认配置下当前估计结果为：
-
-$$
-\texttt{ezf\_mac\_count} = 436871168
-$$
-
-## Calculation Expansion Ratio
-
-当压缩对象是 `channel` 时，任务层会计算：
-
-$$
-\texttt{calculation\_expansion\_ratio}
-=
-\frac{
-\texttt{decomposition\_mac\_count}
-+
-\texttt{reconstruction\_mac\_count}
-+
-\texttt{ezf\_mac\_count}
-}{
-\texttt{ezf\_mac\_count}
-}
-$$
-
-它表示：
-
-```text
-先压缩 channel，再重建 channel，再做 EZF
-```
-
-相对于：
-
-```text
-直接做 EZF
-```
-
-的计算量膨胀比例。
+得到的结果会重新整理成每个用户、每个流、每个发射天线对应的形式。整个 $\mathcal{W}$ 张量形状为 $(T, N_{rbg}, U, N_{stream}, N_{tx})$
