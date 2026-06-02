@@ -5,7 +5,7 @@ from typing import Sequence
 import numpy as np
 
 from src.methods.base import BaseMethod
-from src.methods.ops import MacCounter
+from src.methods.ops import MACounter
 from src.methods.sketch_utils import normalize_name, normalize_sketch_size
 from src.methods.sketch_fctn import fctn_decompose, estimate_fctn_macs, rank_matrix
 from src.methods.sketch_tr import estimate_tr_macs, tr_decompose
@@ -89,7 +89,7 @@ def validate_sketch_rows(method: str, sketch_size, shape: Sequence[int], cols_pe
     return [int(v) for v in sketch_dims]
 
 
-class TensorSketchALSOps(MacCounter):
+class TensorSketchALSOps(MACounter):
     def decompose_tr(
         self,
         tensor: Array,
@@ -261,20 +261,20 @@ class TensorSketchALSCompression(BaseMethod):
                 "tensor_sketch_method": method,
                 "tensor_sketch_size": sketch_dims,
                 "tensor_sketch_iterations": iterations,
-                "decomposition_mac_count": estimated_total_macs,
-                "tensor_sketch_init_mac_count": int(run.macs.get("estimated_init_macs", 0)),
-                "tensor_sketch_lstsq_mac_count": actual_lstsq_macs,
-                "tensor_sketch_build_mac_count": build_macs,
-                "tensor_sketch_leverage_score_mac_count": leverage_macs,
-                "tensor_sketch_fft_mac_count": fft_macs,
-                "tensor_sketch_rhs_mac_count": rhs_macs,
+                "decomposition_mac": estimated_total_macs,
+                "tensor_sketch_init_mac": int(run.macs.get("estimated_init_macs", 0)),
+                "tensor_sketch_lstsq_mac": actual_lstsq_macs,
+                "tensor_sketch_build_mac": build_macs,
+                "tensor_sketch_leverage_score_mac": leverage_macs,
+                "tensor_sketch_fft_mac": fft_macs,
+                "tensor_sketch_rhs_mac": rhs_macs,
                 "tensor_sketch_lstsq_macs_per_sweep": float(actual_lstsq_macs / denom),
                 "tensor_sketch_build_macs_per_sweep": float(build_macs / denom),
                 "tensor_sketch_leverage_score_macs_per_sweep": float(leverage_macs / denom),
                 "tensor_sketch_fft_macs_per_sweep": float(fft_macs / denom),
                 "tensor_sketch_rhs_macs_per_sweep": float(rhs_macs / denom),
                 "tensor_sketch_total_macs_per_sweep": float(estimated_total_macs / denom),
-                "tensor_sketch_exact_total_mac_count": exact_total,
+                "tensor_sketch_exact_total_mac": exact_total,
                 "tensor_sketch_speedup_vs_exact": float(exact_total / estimated_total_macs) if estimated_total_macs else float("inf"),
             }
         )

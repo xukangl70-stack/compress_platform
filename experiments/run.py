@@ -54,12 +54,12 @@ def _print_result_summary(cfg: DictConfig, eval_dict: dict, out_dir: Path) -> No
         ],
     )
     compute_keys = [
-        "decomposition_mac_count",
-        "reconstruction_mac_count",
+        "decomposition_mac",
+        "reconstruction_mac",
     ]
     if tensor_name == "channel":
         compute_keys = [
-            "ezf_mac_count",
+            "ezf_mac",
             *compute_keys,
             "calculation_expansion_ratio",
         ]

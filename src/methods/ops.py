@@ -6,11 +6,11 @@ import numpy as np
 
 
 @dataclass
-class MacCounter:
-    count: int = 0
+class MACounter:
+    mac: int = 0
 
-    def add(self, mac_count: int) -> None:
-        self.count += int(mac_count)
+    def add(self, mac: int) -> None:
+        self.mac += int(mac)
 
     def matmul(self, left, right):
         left_shape = np.asarray(left).shape

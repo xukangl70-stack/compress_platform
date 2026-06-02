@@ -4,11 +4,11 @@ import numpy as np
 from tensorly.tenalg.svd import svd_interface
 
 from src.methods.base import BaseMethod
-from src.methods.ops import MacCounter
+from src.methods.ops import MACounter
 from src.types import Array, Tensor, TensorNetwork, TensorNetworkNode
 
 
-class MatrixSVDOps(MacCounter):
+class MatrixSVDOps(MACounter):
     def truncated_svd(self, matrix: Array, rank: int, svd_method: str):
         matrix = np.asarray(matrix)
         rank = min(int(rank), min(matrix.shape))

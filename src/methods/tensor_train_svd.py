@@ -6,7 +6,7 @@ import numpy as np
 from tensorly.tenalg.svd import svd_interface
 
 from src.methods.base import BaseMethod
-from src.methods.ops import MacCounter
+from src.methods.ops import MACounter
 from src.types import Array, Tensor, TensorNetwork, TensorNetworkNode
 
 
@@ -28,7 +28,7 @@ def normalize_tt_ranks(tt_ranks: Sequence[int], ndim: int) -> list[int]:
     return ranks
 
 
-class TensorTrainSVDOps(MacCounter):
+class TensorTrainSVDOps(MACounter):
     def svd_interface(self, matrix: Array, rank: int, svd_method: str):
         matrix = np.asarray(matrix)
         rank = min(int(rank), min(matrix.shape))

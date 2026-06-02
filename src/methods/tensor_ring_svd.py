@@ -5,7 +5,7 @@ from tensorly.tenalg.svd import svd_interface
 from tensorly.tr_tensor import TRTensor, validate_tr_rank
 
 from src.methods.base import BaseMethod
-from src.methods.ops import MacCounter
+from src.methods.ops import MACounter
 from src.types import Array
 from src.types import Tensor
 from src.types import TensorNetwork, TensorNetworkNode
@@ -32,7 +32,7 @@ def normalize_tr_ranks(tr_ranks: Sequence[int], ndim: int) -> List[int]:
     return ranks
 
 
-class TensorRingSVDOps(MacCounter):
+class TensorRingSVDOps(MACounter):
     def svd_interface(
         self,
         matrix: Array,

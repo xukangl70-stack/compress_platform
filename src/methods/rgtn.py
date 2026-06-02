@@ -14,7 +14,7 @@ from src.methods.base import BaseMethod
 from src.types import Array, Tensor, TensorNetwork, TensorNetworkNode
 
 
-def estimate_ezf_mac_count_from_channel_shape(shape) -> int:
+def estimate_ezf_mac_from_channel_shape(shape) -> int:
     shape = tuple(int(v) for v in shape)
 
     # Exact value documented for default channel tensor.
@@ -258,9 +258,9 @@ class RGTN:
         self.loss_fn = CustomLoss()
 
         # Training/decomposition MAC statistics.
-        self.total_forward_mac_count = 0
-        self.total_backward_mac_count = 0
-        self.total_decomposition_mac_count = 0
+        self.total_forward_mac = 0
+        self.total_backward_mac = 0
+        self.total_decomposition_mac = 0
         self.total_optimization_steps = 0
 
     def _create_node_to_dim_map(self, model):
@@ -356,9 +356,9 @@ class RGTN:
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             self.total_optimization_steps += 1
-            self.total_forward_mac_count += int(forward_mac_per_step)
-            self.total_backward_mac_count += int(2 * forward_mac_per_step)
-            self.total_decomposition_mac_count += int(3 * forward_mac_per_step)
+            self.total_forward_mac += int(forward_mac_per_step)
+            self.total_backward_mac += int(2 * forward_mac_per_step)
+            self.total_decomposition_mac += int(3 * forward_mac_per_step)
 
             current_loss = float(loss.item())
             scheduler.step(current_loss)
@@ -747,24 +747,24 @@ class RGTNCompression(BaseMethod):
 
         try:
             tn_stats = self.get_tensor_network().contraction_stats()
-            forward_mac = int(tn_stats.get("reconstruction_mac_count", 0))
+            forward_mac = int(tn_stats.get("reconstruction_mac", 0))
         except Exception:
             forward_mac = 0
 
-        decomposition_mac_count = int(forward_mac * int(self.cfg.get("epochs", 1)) * 3)
-        ezf_mac_count = int(np.prod(self.original_shape))
+        decomposition_mac = int(forward_mac * int(self.cfg.get("epochs", 1)) * 3)
+        ezf_mac = int(np.prod(self.original_shape))
 
-        decomposition_mac_count = int(getattr(searcher, "total_decomposition_mac_count", 0))
-        rgtn_forward_mac_count = int(getattr(searcher, "total_forward_mac_count", 0))
-        rgtn_backward_mac_count = int(getattr(searcher, "total_backward_mac_count", 0))
+        decomposition_mac = int(getattr(searcher, "total_decomposition_mac", 0))
+        rgtn_forward_mac = int(getattr(searcher, "total_forward_mac", 0))
+        rgtn_backward_mac = int(getattr(searcher, "total_backward_mac", 0))
         rgtn_optimization_steps = int(getattr(searcher, "total_optimization_steps", 0))
 
         # EZF baseline MAC.
         # According to data_processing.md, for the default channel shape
-        # (8, 17, 16, 4, 256), ezf_mac_count is 436871168.
-        ezf_mac_count = 0
+        # (8, 17, 16, 4, 256), ezf_mac is 436871168.
+        ezf_mac = 0
         if tuple(self.original_shape) == (8, 17, 16, 4, 256):
-            ezf_mac_count = 436871168
+            ezf_mac = 436871168
 
         self.last_stats.update(
             {
@@ -773,12 +773,12 @@ class RGTNCompression(BaseMethod):
                 "nmse_db": float(nmse_db),
                 "num_params": int(param_count),
 
-                "decomposition_mac_count": decomposition_mac_count,
-                "rgtn_forward_mac_count": rgtn_forward_mac_count,
-                "rgtn_backward_mac_count": rgtn_backward_mac_count,
+                "decomposition_mac": decomposition_mac,
+                "rgtn_forward_mac": rgtn_forward_mac,
+                "rgtn_backward_mac": rgtn_backward_mac,
                 "rgtn_optimization_steps": rgtn_optimization_steps,
 
-                "ezf_mac_count": int(ezf_mac_count),
+                "ezf_mac": int(ezf_mac),
             }
         )
 

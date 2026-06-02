@@ -65,7 +65,7 @@ class TensorNetwork:
         _, path_info = oe.contract_path(expr, *shapes, shapes=True, optimize=True)
         flop_count = int(path_info.opt_cost)
         return {
-            "reconstruction_mac_count": (flop_count + 1) // 2,
+            "reconstruction_mac": (flop_count + 1) // 2,
         }
 
     def contract(self) -> Tensor:

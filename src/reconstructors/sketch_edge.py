@@ -236,12 +236,12 @@ class SketchEdgeReconstructor(BaseReconstructor):
         network = self.get_tensor_network(method)
         sketched, projection_mac, sketched_dims = self._sketch_network(network)
         contract_stats = sketched.contraction_stats()
-        contract_mac = int(contract_stats["reconstruction_mac_count"])
+        contract_mac = int(contract_stats["reconstruction_mac"])
         dense = sketched.contract().dense
         self.last_stats = {
-            "reconstruction_mac_count": int(projection_mac + contract_mac),
-            "sketch_edge_setup_mac_count": int(projection_mac),
-            "sketch_edge_contraction_mac_count": int(contract_mac),
+            "reconstruction_mac": int(projection_mac + contract_mac),
+            "sketch_edge_setup_mac": int(projection_mac),
+            "sketch_edge_contraction_mac": int(contract_mac),
             "sketch_edge_dims": sketched_dims,
         }
         return Tensor(shape=tuple(int(dim) for dim in dense.shape), dense=np.asarray(dense))

@@ -5,11 +5,11 @@ import opt_einsum as oe
 
 
 @dataclass
-class MacCounter:
-    count: int = 0
+class MACounter:
+    mac: int = 0
 
-    def add(self, mac_count: int) -> None:
-        self.count += int(mac_count)
+    def add(self, mac: int) -> None:
+        self.mac += int(mac)
 
     def einsum(self, expr: str, *operands, optimize=True):
         shapes = [np.asarray(operand).shape for operand in operands]

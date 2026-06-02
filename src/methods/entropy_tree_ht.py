@@ -6,18 +6,18 @@ from typing import Any, Dict, List, Tuple
 from src.methods.base import BaseMethod
 from src.types import Tensor, TensorNetwork, TensorNetworkNode
 import numpy as np
-from src.methods.ops import MacCounter
+from src.methods.ops import MACounter
 
 def local_unfold(x: np.ndarray, dims: List[int]) -> np.ndarray:
     """
-    MATLAB local_unfold 的 Python 版本。
+    MATLAB local_unfold 鐨?Python 鐗堟湰銆?
 
-    参数
+    鍙傛暟
     ----
     x:
-        输入张量。
+        杈撳叆寮犻噺銆?
     dims:
-        参与展开到行方向的维度，Python 0-based。
+        鍙備笌灞曞紑鍒拌鏂瑰悜鐨勭淮搴︼紝Python 0-based銆?
     """
     dims = list(dims)
     all_dims = list(range(x.ndim))
@@ -34,7 +34,7 @@ def local_unfold(x: np.ndarray, dims: List[int]) -> np.ndarray:
 
 def spectral_entropy_from_unfold(xm: np.ndarray, eps: float = 1e-12) -> float:
     """
-    用 unfolding 矩阵奇异值计算纠缠熵 / 谱熵。
+    鐢?unfolding 鐭╅樀濂囧紓鍊艰绠楃籂缂犵喌 / 璋辩喌銆?
 
     p_i = s_i^2 / sum_j s_j^2
     EE = -sum p_i log(p_i)
@@ -53,10 +53,10 @@ def spectral_entropy_from_unfold(xm: np.ndarray, eps: float = 1e-12) -> float:
 
 def all_bipartitions(dims: List[int]) -> Tuple[List[List[int]], List[List[int]]]:
     """
-    生成所有非重复二分划分 A|B。
+    鐢熸垚鎵€鏈夐潪閲嶅浜屽垎鍒掑垎 A|B銆?
 
-    为避免 A|B 和 B|A 重复，只枚举 size <= n/2，
-    当 size == n/2 时用包含第一个维度的一侧作为代表。
+    涓洪伩鍏?A|B 鍜?B|A 閲嶅锛屽彧鏋氫妇 size <= n/2锛?
+    褰?size == n/2 鏃剁敤鍖呭惈绗竴涓淮搴︾殑涓€渚т綔涓轰唬琛ㄣ€?
     """
     dims = list(dims)
     n = len(dims)
@@ -110,14 +110,14 @@ def define_tree_ee(
     option: str = "MMI",
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, List[List[int]], np.ndarray]:
     """
-    MATLAB define_tree_EE 的 Python 版本。
+    MATLAB define_tree_EE 鐨?Python 鐗堟湰銆?
 
-    返回：
-    children: shape [2*d-1, 2]，0 表示无孩子，节点编号使用 Python 0-based。
+    杩斿洖锛?
+    children: shape [2*d-1, 2]锛? 琛ㄧず鏃犲瀛愶紝鑺傜偣缂栧彿浣跨敤 Python 0-based銆?
     parent: shape [2*d-1]
-    dim2ind: shape [d]，每个维度对应的叶节点编号。
-    dims: 每个节点包含的物理维度，0-based。
-    eentropy: 所有全局 bipartition 的 EE。
+    dim2ind: shape [d]锛屾瘡涓淮搴﹀搴旂殑鍙惰妭鐐圭紪鍙枫€?
+    dims: 姣忎釜鑺傜偣鍖呭惈鐨勭墿鐞嗙淮搴︼紝0-based銆?
+    eentropy: 鎵€鏈夊叏灞€ bipartition 鐨?EE銆?
     """
     d = data.ndim
     if d == 0:
@@ -234,18 +234,18 @@ class EntropyTreeHTResult:
 
 class EntropyTreeHTCompression(BaseMethod):
     """
-    基于纠缠熵引导的 Hierarchical Tucker / Tensor Tree 分解。
+    鍩轰簬绾犵紶鐔靛紩瀵肩殑 Hierarchical Tucker / Tensor Tree 鍒嗚В銆?
 
-    对齐平台接口：
+    瀵归綈骞冲彴鎺ュ彛锛?
     - _fit(data)
     - get_tensor_network()
-    - reconstruct()（兼容旧的 dense 重构路径；平台重建器不再依赖它）
+    - reconstruct()锛堝吋瀹规棫鐨?dense 閲嶆瀯璺緞锛涘钩鍙伴噸寤哄櫒涓嶅啀渚濊禆瀹冿級
     """
 
     def __init__(
         self,
-        _name: str | None = None,   # ✅ 兼容 Hydra 传入
-        name: str | None = None,    # ✅ 兼容平台其它命名
+        _name: str | None = None,   # 鉁?鍏煎 Hydra 浼犲叆
+        name: str | None = None,    # 鉁?鍏煎骞冲彴鍏跺畠鍛藉悕
         eps_leaf: float = 1e-2,
         eps_int: float = 1e-3,
         tree_option: str = "MMI",
@@ -261,20 +261,19 @@ class EntropyTreeHTCompression(BaseMethod):
         self.return_reconstruction = return_reconstruction
         self.verbose = verbose
 
-        # BaseMethod/平台使用的状态
+        # BaseMethod/骞冲彴浣跨敤鐨勭姸鎬?
         self._factors: Dict[str, Any] | None = None
         self._tensor_network: TensorNetwork | None = None
         self.reconstruction_dense: np.ndarray | None = None
         self.last_stats: Dict[str, Any] | None = None
 
-        # 记录形状（用于 TensorNetwork output_indices）
+        # 璁板綍褰㈢姸锛堢敤浜?TensorNetwork output_indices锛?
         self._original_shape: Tuple[int, ...] | None = None
 
     def _build_structured_tensor_network(self) -> TensorNetwork:
         """
-        用 HT 因子（u_leaf、transfer）构造结构化 TN，
-        让重建器通过结构化张量网络完成收缩重建。
-        """
+        鐢?HT 鍥犲瓙锛坲_leaf銆乼ransfer锛夋瀯閫犵粨鏋勫寲 TN锛?
+        璁╅噸寤哄櫒閫氳繃缁撴瀯鍖栧紶閲忕綉缁滃畬鎴愭敹缂╅噸寤恒€?        """
         factors = self._factors
         if factors is None:
             raise ValueError("Missing factors; did _fit() run?")
@@ -290,22 +289,22 @@ class EntropyTreeHTCompression(BaseMethod):
         transfer = factors["transfer"]
 
         d = len(factors["shape"])
-        # 每个物理输出模式的索引名
+        # 姣忎釜鐗╃悊杈撳嚭妯″紡鐨勭储寮曞悕
         out_inds = [f"out_{k}" for k in range(d)]
 
         nodes = []
 
-        # 1) 为每个 leaf 创建一个投影因子 u_leaf
+        # 1) 涓烘瘡涓?leaf 鍒涘缓涓€涓姇褰卞洜瀛?u_leaf
         # leaf node: u_leaf[node] shape ~ (n_k, r_k)
-        # 连接方式：物理索引 out_{dim_k} 与 rank 索引 r_{leaf} 相连
+        # 杩炴帴鏂瑰紡锛氱墿鐞嗙储寮?out_{dim_k} 涓?rank 绱㈠紩 r_{leaf} 鐩歌繛
         for leaf in leaf_nodes:
-            dim_k = node_nat[leaf][0]  # 对应物理维
+            dim_k = node_nat[leaf][0]  # 瀵瑰簲鐗╃悊缁?
             r_k = u_leaf[leaf].shape[1]
 
             rank_ind = f"r_{leaf}"
 
-            # indices 顺序必须和 tensor 的轴顺序一致
-            # 假设 u_leaf[leaf] = (n_k, r_k)
+            # indices 椤哄簭蹇呴』鍜?tensor 鐨勮酱椤哄簭涓€鑷?
+            # 鍋囪 u_leaf[leaf] = (n_k, r_k)
             nodes.append(
                 TensorNetworkNode(
                     name=f"leaf_{leaf}",
@@ -314,11 +313,11 @@ class EntropyTreeHTCompression(BaseMethod):
                 )
             )
 
-        # 2) 为每个内部节点创建 transfer 因子
-        # 非 root: transfer[node] = b_t shape (r_lc, r_rc, r_t)
-        # root:  transfer[root] = b_root shape (r_lc, r_rc, ?) 或与下面推导兼容
+        # 2) 涓烘瘡涓唴閮ㄨ妭鐐瑰垱寤?transfer 鍥犲瓙
+        # 闈?root: transfer[node] = b_t shape (r_lc, r_rc, r_t)
+        # root:  transfer[root] = b_root shape (r_lc, r_rc, ?) 鎴栦笌涓嬮潰鎺ㄥ鍏煎
         #
-        # 我们使用“连边共享 rank index 名”的方式。
+        # 鎴戜滑浣跨敤鈥滆繛杈瑰叡浜?rank index 鍚嶁€濈殑鏂瑰紡銆?
         root = factors["root_node"]
 
         for t in intern_nodes:
@@ -327,21 +326,21 @@ class EntropyTreeHTCompression(BaseMethod):
             rc = int(rc)
 
             if t == root:
-                # root 的 transfer 在你 _reconstruct_tf 里用法是:
+                # root 鐨?transfer 鍦ㄤ綘 _reconstruct_tf 閲岀敤娉曟槸:
                 #   tmp = fl @ b_root
                 #   z = tmp @ fr.T
                 #
-                # 这意味着 b_root 需要能同时匹配 left/right rank。
-                # 由于你当前统计“tn reconstruction_mac_count 很小”，说明现阶段
-                # 我们只需要让它连上正确 rank 索引即可，让 contract 成本上去。
+                # 杩欐剰鍛崇潃 b_root 闇€瑕佽兘鍚屾椂鍖归厤 left/right rank銆?
+                # 鐢变簬浣犲綋鍓嶇粺璁♀€渢n reconstruction_mac 寰堝皬鈥濓紝璇存槑鐜伴樁娈?
+                # 鎴戜滑鍙渶瑕佽瀹冭繛涓婃纭?rank 绱㈠紩鍗冲彲锛岃 contract 鎴愭湰涓婂幓銆?
                 #
-                # 你需要根据 transfer[root] 的实际维度做精确 indices。
-                # 这里给一个通用处理：假设 transfer[root] tensor 形状为 (r_lc, r_rc)
-                # 或 (r_lc, r_rc) 形式等价；若不是，请你看 transfer[root].shape 调整。
+                # 浣犻渶瑕佹牴鎹?transfer[root] 鐨勫疄闄呯淮搴﹀仛绮剧‘ indices銆?
+                # 杩欓噷缁欎竴涓€氱敤澶勭悊锛氬亣璁?transfer[root] tensor 褰㈢姸涓?(r_lc, r_rc)
+                # 鎴?(r_lc, r_rc) 褰㈠紡绛変环锛涜嫢涓嶆槸锛岃浣犵湅 transfer[root].shape 璋冩暣銆?
                 left_rank_ind = f"r_{lc}"
                 right_rank_ind = f"r_{rc}"
 
-                # 下面假设 b_root 是二维： (r_lc, r_rc)；如果是三维/四维请改。
+                # 涓嬮潰鍋囪 b_root 鏄簩缁达細 (r_lc, r_rc)锛涘鏋滄槸涓夌淮/鍥涚淮璇锋敼銆?
                 nodes.append(
                     TensorNetworkNode(
                         name=f"transfer_{t}",
@@ -350,7 +349,7 @@ class EntropyTreeHTCompression(BaseMethod):
                     )
                 )
             else:
-                # 非 root：b_t shape (r_lc, r_rc, r_t)
+                # 闈?root锛歜_t shape (r_lc, r_rc, r_t)
                 left_rank_ind = f"r_{lc}"
                 right_rank_ind = f"r_{rc}"
                 t_rank_ind = f"r_{t}"
@@ -363,16 +362,16 @@ class EntropyTreeHTCompression(BaseMethod):
                     )
                 )
 
-        # 3) 返回网络（输出索引就是 out_0..out_{d-1}）
+        # 3) 杩斿洖缃戠粶锛堣緭鍑虹储寮曞氨鏄?out_0..out_{d-1}锛?
         output_indices = tuple(out_inds)
         return TensorNetwork(nodes=tuple(nodes), output_indices=output_indices)
 
-    # BaseMethod 会调用 .fit() -> _fit()；这里也给一个兼容调用
+    # BaseMethod 浼氳皟鐢?.fit() -> _fit()锛涜繖閲屼篃缁欎竴涓吋瀹硅皟鐢?
     def __call__(self, x: np.ndarray, *args, **kwargs) -> EntropyTreeHTResult:
         return self.compress(np.asarray(x))
 
     def _fit(self, data: Tensor) -> None:
-        # ---- 兼容：data 可能是 src.types.Tensor（有 dense/data），也可能直接是 np.ndarray ----
+        # ---- 鍏煎锛歞ata 鍙兘鏄?src.types.Tensor锛堟湁 dense/data锛夛紝涔熷彲鑳界洿鎺ユ槸 np.ndarray ----
         if hasattr(data, "dense"):
             dense = np.asarray(data.dense)
         elif hasattr(data, "data"):
@@ -380,21 +379,21 @@ class EntropyTreeHTCompression(BaseMethod):
         else:
             dense = np.asarray(data)
 
-        # ---- 确保是 numpy 数组 ----
+        # ---- 纭繚鏄?numpy 鏁扮粍 ----
         original_dtype = dense.dtype
         dense = dense.astype(original_dtype, copy=False)
 
-        # ---- 调用你现有的压缩逻辑 ----
+        # ---- 璋冪敤浣犵幇鏈夌殑鍘嬬缉閫昏緫 ----
         res = self.compress(dense)
 
         self._factors = res.factors
-        factors = self._factors  # 关键：把 factors 变量补上
+        factors = self._factors  # 鍏抽敭锛氭妸 factors 鍙橀噺琛ヤ笂
 
         root = factors["root_node"]
         print(f"[DEBUG] transfer[root_node={root}].shape = {factors['transfer'][root].shape}")
 
         intern_nodes = factors["intern_nodes"]
-        # 随便找一个“非 root”的内部节点 t
+        # 闅忎究鎵句竴涓€滈潪 root鈥濈殑鍐呴儴鑺傜偣 t
         t = next(int(x) for x in intern_nodes if int(x) != root)
         print(f"... {factors['transfer'][root].shape}")
         print(f"... {factors['transfer'][t].shape}")
@@ -403,23 +402,23 @@ class EntropyTreeHTCompression(BaseMethod):
         self._tensor_network = self._build_structured_tensor_network()
         self._original_shape = tuple(int(v) for v in dense.shape)
 
-        # 供 BaseMethod 统计/导出（如果 BaseMethod 里有约定字段名也可继续补）
-        # self.stats = res.stats  # 如果你的 BaseMethod 依赖这个字段，可自行打开
+        # 渚?BaseMethod 缁熻/瀵煎嚭锛堝鏋?BaseMethod 閲屾湁绾﹀畾瀛楁鍚嶄篃鍙户缁ˉ锛?
+        # self.stats = res.stats  # 濡傛灉浣犵殑 BaseMethod 渚濊禆杩欎釜瀛楁锛屽彲鑷鎵撳紑
 
     def compress(self, x: np.ndarray, *args, **kwargs) -> EntropyTreeHTResult:
         """
-        你的原 compress 主体逻辑整体搬过来（保持不变）。
-        下面我只保留“输出 factors/stats/reconstructed”的收尾，
-        中间树分解/重构代码请直接使用你当前文件里的实现。
+        浣犵殑鍘?compress 涓讳綋閫昏緫鏁翠綋鎼繃鏉ワ紙淇濇寔涓嶅彉锛夈€?
+        涓嬮潰鎴戝彧淇濈暀鈥滆緭鍑?factors/stats/reconstructed鈥濈殑鏀跺熬锛?
+        涓棿鏍戝垎瑙?閲嶆瀯浠ｇ爜璇风洿鎺ヤ娇鐢ㄤ綘褰撳墠鏂囦欢閲岀殑瀹炵幇銆?
         """
         x = np.asarray(x)
         original_dtype = x.dtype
 
-        # ====== 你现有的实现：define_tree_ee / leaf SVD / Galerkin / _reconstruct_tf / 回物理域 ======
+        # ====== 浣犵幇鏈夌殑瀹炵幇锛歞efine_tree_ee / leaf SVD / Galerkin / _reconstruct_tf / 鍥炵墿鐞嗗煙 ======
         children, parent, dim2ind, dims, eentropy = define_tree_ee(
             x, option=self.tree_option
         )
-        decomposition_mac_count: int = 0
+        decomposition_mac: int = 0
         sz_t = x.shape
         d = x.ndim
         n_nodes = children.shape[0]
@@ -433,7 +432,7 @@ class EntropyTreeHTCompression(BaseMethod):
             print(f"[EntropyTreeHT] tensor shape={sz_t}, order={d}")
             print(f"[EntropyTreeHT] nodes={n_nodes}, leaves={leaf_nodes}")
 
-        mac = MacCounter()
+        mac = MACounter()
 
         # Step 1: leaf SVD
         u_leaf: List[Any] = [None for _ in range(n_nodes)]
@@ -450,7 +449,7 @@ class EntropyTreeHTCompression(BaseMethod):
             r_k = choose_rank_energy(s, self.eps_leaf)
             n_rest = int(np.prod([sz_t[i] for i in range(d) if i != dim_k]))
             # SVD approx MAC (conservative)
-            decomposition_mac_count += int(2 * n_k * n_rest * r_k)
+            decomposition_mac += int(2 * n_k * n_rest * r_k)
             u_leaf[node] = u[:, :r_k]
             r_leaf[node] = r_k
 
@@ -462,7 +461,7 @@ class EntropyTreeHTCompression(BaseMethod):
 
             pk = [k] + [i for i in range(d) if i != k]
             tp = np.reshape(np.transpose(t_tf, pk), (sz_cur[k], -1), order="F")
-            decomposition_mac_count += int(sz_cur[k] * r_leaf[dim2ind[k]] * tp.shape[1])
+            decomposition_mac += int(sz_cur[k] * r_leaf[dim2ind[k]] * tp.shape[1])
             tp = mac.matmul(uk.conj().T, tp)
 
             sz_new = list(sz_cur)
@@ -565,7 +564,7 @@ class EntropyTreeHTCompression(BaseMethod):
                 frame_tf[t] = f_raw
 
         # Step 2.5: reconstruct transformed tensor
-        mac_recon = MacCounter()  # 重构阶段单独计数，避免污染 decomposition_mac_count
+        mac_recon = MACounter()  # 閲嶆瀯闃舵鍗曠嫭璁℃暟锛岄伩鍏嶆薄鏌?decomposition_mac
         t_tf_rec = self._reconstruct_tf(
             transfer=transfer,
             children=children,
@@ -625,8 +624,8 @@ class EntropyTreeHTCompression(BaseMethod):
             "tf_ht_error": float(tf_ht_err),
             "original_params": original_params,
             "compressed_params": int(total_comp),
-            "decomposition_mac_count": int(decomposition_mac_count),
-            "reconstruction_mid_mac_count": int(mac_recon.count),
+            "decomposition_mac": int(decomposition_mac),
+            "reconstruction_mid_mac": int(mac_recon.mac),
             "compression_ratio": float(compression_ratio),
             "tree_option": self.tree_option,
             "eps_leaf": self.eps_leaf,
@@ -666,8 +665,7 @@ class EntropyTreeHTCompression(BaseMethod):
 
     def reconstruct(self) -> np.ndarray:
         """
-        兼容旧的 dense path；当前重建器应通过 get_tensor_network() 收缩重建。
-        """
+        鍏煎鏃х殑 dense path锛涘綋鍓嶉噸寤哄櫒搴旈€氳繃 get_tensor_network() 鏀剁缉閲嶅缓銆?        """
         if self.reconstruction_dense is None:
             raise ValueError("Model must be fitted before reconstruct().")
         return self.reconstruction_dense
@@ -684,7 +682,7 @@ class EntropyTreeHTCompression(BaseMethod):
         ndim = dense.ndim
 
         output_indices = tuple(f"out_{i}" for i in range(ndim))
-        # 单节点：indices 与 output_indices 一致 => contract 后就是输出本身
+        # 鍗曡妭鐐癸細indices 涓?output_indices 涓€鑷?=> contract 鍚庡氨鏄緭鍑烘湰韬?
         node = TensorNetworkNode(
             name="dense_reconstruction",
             tensor=dense,
@@ -692,12 +690,12 @@ class EntropyTreeHTCompression(BaseMethod):
         )
         return TensorNetwork(nodes=(node,), output_indices=output_indices)
 
-    # ====== 你原文件里的 _reconstruct_tf/_get_tf_frame/permute_to_order 等保持不动 ======
+    # ====== 浣犲師鏂囦欢閲岀殑 _reconstruct_tf/_get_tf_frame/permute_to_order 绛変繚鎸佷笉鍔?======
     def _reconstruct_tf(
         self,
         transfer: List[Any],
         children: np.ndarray,
-        mac: MacCounter,
+        mac: MACounter,
         sz_tf: Tuple[int, ...],
         root_node: int,
         is_leaf: np.ndarray,
@@ -728,7 +726,7 @@ class EntropyTreeHTCompression(BaseMethod):
         sz_tf: Tuple[int, ...],
         is_leaf: np.ndarray,
         node_nat: List[List[int]],
-        mac: MacCounter,
+        mac: MACounter,
     ) -> np.ndarray:
         if is_leaf[node]:
             dim_k = node_nat[node][0]

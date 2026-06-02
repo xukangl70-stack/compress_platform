@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from src.data.ops import MacCounter
+from src.data.ops import MACounter
 from src.types import Array, Tensor
 
 import h5py
@@ -50,7 +50,7 @@ class Data:
         self.shape_cfg.validate()
         self.channel: Array
         self.weights: Array
-        self.ezf_mac_count: int
+        self.ezf_mac: int
         self._make_data()
 
     def _make_data(self) -> None:
@@ -62,14 +62,14 @@ class Data:
             cached = load_cached_data(cache_path)
             self.channel = cached.channel
             self.weights = cached.weights
-            self.ezf_mac_count = cached.ezf_mac_count
+            self.ezf_mac = cached.ezf_mac
             return
 
-        channel, weights, ezf_mac_count = self._preprocess_raw_data(Path(self.cfg["path"]), self.shape_cfg)
-        save_cache(cache_path, channel=channel, weights=weights, ezf_mac_count=ezf_mac_count)
+        channel, weights, ezf_mac = self._preprocess_raw_data(Path(self.cfg["path"]), self.shape_cfg)
+        save_cache(cache_path, channel=channel, weights=weights, ezf_mac=ezf_mac)
         self.channel = channel
         self.weights = weights
-        self.ezf_mac_count = ezf_mac_count
+        self.ezf_mac = ezf_mac
 
     def get_data(self) -> Tensor:
         dense = self.channel if self.tensor_name == "channel" else self.weights
@@ -87,11 +87,11 @@ class Data:
     def get_weights(self) -> Tensor:
         return Tensor(shape=self.weights.shape, dense=self.weights)
 
-    def get_ezf_mac_count(self) -> int:
-        return int(self.ezf_mac_count)
+    def get_ezf_mac(self) -> int:
+        return int(self.ezf_mac)
 
     def get_stats(self) -> dict[str, Any]:
-        return {"ezf_mac_count": self.get_ezf_mac_count()}
+        return {"ezf_mac": self.get_ezf_mac()}
 
     @staticmethod
     def _read_shape_cfg(cfg: dict[str, Any]) -> DataShape:
@@ -114,7 +114,7 @@ class Data:
         with h5py.File(path, "r") as handle:
             user_datasets = load_user_datasets(handle, shape)
 
-            counter = MacCounter()
+            counter = MACounter()
 
             channel = np.zeros(
                 (shape.num_time, shape.num_rbgs, shape.num_users, shape.num_rx, shape.num_tx),
@@ -138,38 +138,40 @@ class Data:
 
                     weights[time_idx, rbg_idx] = compute_mu_precoder(su_precoders, shape, counter)
 
-            return channel, weights, int(counter.count)
+            return channel, weights, int(counter.mac)
 
 
 @dataclass(frozen=True)
 class CachedData:
     channel: Array
     weights: Array
-    ezf_mac_count: int
+    ezf_mac: int
 
 
 def load_cached_data(cache_path: Path) -> CachedData:
     if not cache_path.exists():
         raise FileNotFoundError(f"Cached data file not found: {cache_path}")
     with np.load(cache_path) as cached:
-        missing_keys = {"channel", "weights", "ezf_mac_count"} - set(cached.files)
+        missing_keys = {"channel", "weights"} - set(cached.files)
         if missing_keys:
             raise KeyError(f"Cached data file is missing keys: {sorted(missing_keys)}. Regenerate the cache.")
-        ezf_mac_count = int(cached["ezf_mac_count"])
+        if "ezf_mac" not in cached.files:
+            raise KeyError("Cached data file is missing key: 'ezf_mac'. Regenerate the cache.")
+        ezf_mac = int(cached["ezf_mac"])
         return CachedData(
             channel=np.array(cached["channel"], copy=True),
             weights=np.array(cached["weights"], copy=True),
-            ezf_mac_count=ezf_mac_count,
+            ezf_mac=ezf_mac,
         )
 
 
-def save_cache(cache_path: Path, *, channel: np.ndarray, weights: np.ndarray, ezf_mac_count: int) -> None:
+def save_cache(cache_path: Path, *, channel: np.ndarray, weights: np.ndarray, ezf_mac: int) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         cache_path,
         channel=channel,
         weights=weights,
-        ezf_mac_count=np.array(int(ezf_mac_count), dtype=np.int64),
+        ezf_mac=np.array(int(ezf_mac), dtype=np.int64),
     )
 
 
@@ -207,7 +209,7 @@ def compute_su_precoder(
     raw_chunk: np.ndarray,
     h_bar: np.ndarray,
     num_streams: int,
-    counter: MacCounter,
+    counter: MACounter,
 ) -> np.ndarray:
     covariance = counter.einsum("abc,dbc->ad", raw_chunk, raw_chunk.conj())
     _, _, vh = counter.svd(covariance, full_matrices=True)
@@ -221,7 +223,7 @@ def compute_su_precoder(
 def compute_mu_precoder(
     su_precoders: list[np.ndarray],
     shape: DataShape,
-    counter: MacCounter,
+    counter: MACounter,
 ) -> np.ndarray:
     w_concat = np.concatenate(su_precoders, axis=1)
     h_tilde = w_concat.conj().T

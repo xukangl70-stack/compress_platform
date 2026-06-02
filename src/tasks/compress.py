@@ -7,7 +7,7 @@ from src.reconstructors.base import BaseReconstructor
 import numpy as np
 import opt_einsum as oe
 
-def estimate_ezf_mac_count_from_channel_shape(shape) -> int:
+def estimate_ezf_mac_from_channel_shape(shape) -> int:
     """
     Estimate EZF MAC count for channel tensor.
 
@@ -124,20 +124,20 @@ class CompressTask(BaseTask):
         eval.update(reconstructor.last_stats)
 
         if tensor_name == "channel":
-            eval["ezf_mac_count"] = int(
-                estimate_ezf_mac_count_from_channel_shape(data_dense.shape)
+            eval["ezf_mac"] = int(
+                estimate_ezf_mac_from_channel_shape(data_dense.shape)
             )
 
-        ezf_mac_count = int(eval.get("ezf_mac_count", 0))
+        ezf_mac = int(eval.get("ezf_mac", 0))
         if tensor_name == "channel":
-            decomposition = int(eval.get("decomposition_mac_count", 0))
-            recon_mid = int(eval.get("reconstruction_mid_mac_count", 0))
-            recon_tn = int(eval.get("reconstruction_mac_count", 0))
+            decomposition = int(eval.get("decomposition_mac", 0))
+            recon_mid = int(eval.get("reconstruction_mid_mac", 0))
+            recon_tn = int(eval.get("reconstruction_mac", 0))
 
-            numerator = decomposition + recon_mid + recon_tn + ezf_mac_count
+            numerator = decomposition + recon_mid + recon_tn + ezf_mac
 
             eval["calculation_expansion_ratio"] = (
-                numerator / ezf_mac_count if ezf_mac_count != 0 else float("inf")
+                numerator / ezf_mac if ezf_mac != 0 else float("inf")
             )
 
         return eval

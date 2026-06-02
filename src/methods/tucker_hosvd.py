@@ -6,7 +6,7 @@ import numpy as np
 from tensorly.tenalg.svd import svd_interface
 
 from src.methods.base import BaseMethod
-from src.methods.ops import MacCounter
+from src.methods.ops import MACounter
 from src.types import Array, Tensor, TensorNetwork, TensorNetworkNode
 
 
@@ -28,7 +28,7 @@ def mode_dot_left(tensor: Array, matrix: Array, axis: int) -> Array:
     return np.moveaxis(projected, 0, axis)
 
 
-class TuckerHOSVDOps(MacCounter):
+class TuckerHOSVDOps(MACounter):
     def leading_left_singular_vectors(self, matrix: Array, rank: int, svd_method: str) -> Array:
         matrix = np.asarray(matrix)
         rank = min(int(rank), min(matrix.shape))

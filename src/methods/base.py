@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Any
-from src.methods.ops import MacCounter
+from src.methods.ops import MACounter
 from src.types import Tensor, TensorNetwork
 
 class BaseMethod(ABC):
@@ -11,8 +11,8 @@ class BaseMethod(ABC):
         self.last_stats: dict[str, Any] = {}
         self.ops = self._make_ops()
 
-    def _make_ops(self) -> MacCounter:
-        ops_cls = getattr(type(self), "ops_cls", MacCounter)
+    def _make_ops(self) -> MACounter:
+        ops_cls = getattr(type(self), "ops_cls", MACounter)
         return ops_cls()
 
     @abstractmethod
@@ -24,8 +24,8 @@ class BaseMethod(ABC):
         self.last_stats = {}
         self._fit(data)
 
-        if "decomposition_mac_count" not in self.last_stats:
-            self.last_stats["decomposition_mac_count"] = int(self.ops.count)
+        if "decomposition_mac" not in self.last_stats:
+            self.last_stats["decomposition_mac"] = int(self.ops.mac)
 
         self.fitted = True
 
