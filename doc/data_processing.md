@@ -2,12 +2,27 @@
 
 本文档说明标准数据处理过程如何从原始信道文件得到信道 $\mathcal{H}$ 张量、权值 $\mathcal{W}$ 张量和中间量 $V_s$，以及从 $\mathcal{H}$ 到 $\mathcal{W}$ 的 MAC 应统计哪些计算。
 
+## 符号对照表
+
+| 符号 | 含义 | 默认值 |
+| --- | --- | --- |
+| $U$ | 用户数 | 16 |
+| $T$ | 时间点数 | 8 |
+| $K$ | 总子载波数 | 816 |
+| $RBG$ | 资源块组数 | 17 |
+| $K_{rbg}$ | 每个 RBG 内的子载波数 | 48 |
+| $P$ | 发射端维度 | 256 |
+| $Q$ | 接收端维度 | 4 |
+| $S$ | 每个用户的数据流数 | 4 |
+| $N$ | 参与预编码计算的 RBG 内子载波数 | 12 或 48 |
+| $M$ | 多用户拼接后的流总数，$M=US$ | 64 |
+
 ## 原始数据
 
 原始信道数据形状为：
 
 ```text
-(用户 U, 时间 T, 子载波 K, 发射端 Tx, 接收端 Rx)
+(用户 U, 时间 T, 子载波 K, 发射端 P, 接收端 Q)
 ```
 
 
@@ -20,8 +35,8 @@ $$
 U = 16,\quad
 T = 8,\quad
 K = 816,\quad
-Tx = 256,\quad
-Rx = 4
+P = 256,\quad
+Q = 4
 $$
 
 每个 RBG 含 48 个子载波。当前共有 $K=816$ 个子载波，因此有 17 个 RBG；第 1 个 RBG 包含子载波 1 到 48。
@@ -33,9 +48,9 @@ $$
 
 $\mathcal{H}$ 张量是从原始多子载波信道中整理出来的完整信道张量。
 
-对每个用户、每个时间点，保留全部 $K$ 个子载波；每个子载波都有一个 `Tx x Rx` 的信道矩阵。
+对每个用户、每个时间点，保留全部 $K$ 个子载波；每个子载波都有一个 `P x Q` 的信道矩阵。
 
-按 RBG 组织这个张量时，只是把原始子载波维 $K$ 拆成 RBG 维和 RBG 内子载波维。最终张量形状按统一维度顺序写为 $(U, T, RBG, K_{rbg}, Tx, Rx)$，其中 $K=RBG \times K_{rbg}$
+按 RBG 组织这个张量时，只是把原始子载波维 $K$ 拆成 RBG 维和 RBG 内子载波维。最终张量形状按统一维度顺序写为 $(U, T, RBG, K_{rbg}, P, Q)$，其中 $K=RBG \times K_{rbg}$
 
 默认配置下为 $(16, 8, 17, 48, 256, 4)$。
 
@@ -52,7 +67,7 @@ $\mathcal{H}$ 张量是从原始多子载波信道中整理出来的完整信道
 首先，用这些子载波信道构造接收端相关矩阵：
 
 $$
-R = \sum_i H_i^H H_i
+R = \sum_i H_i^H H_i \in \mathbb{C}^{Q \times Q}
 $$
 
 这里的 $H_i$ 是当前 RBG 内第 $i$ 个子载波信道矩阵。
@@ -66,20 +81,20 @@ $$
 处理过程使用其中的 $V$ 作为该用户在当前 RBG 上的接收方向矩阵，并取 $V$ 的前 $S$ 列作为实际使用的数据流方向。记为：
 
 $$
-V_s = [v_1, v_2, \ldots, v_S]
+V_s = [v_1, v_2, \ldots, v_S] \in \mathbb{C}^{Q \times S}
 $$
 
 默认配置下，$S=4$。
 
 接着，用当前 RBG 内参与计算的子载波信道得到平均信道：
 $$
-\bar{H} = \frac{1}{N}\sum_i H_i
+\bar{H} = \frac{1}{N}\sum_i H_i \in \mathbb{C}^{P \times Q} 
 $$
 
 并用它生成该用户实际参与 MU 拼接的单用户预编码矩阵：
 
 $$
-W_i = \bar{H} V_s
+W_i = \bar{H} V_s \in \mathbb{C}^{P \times S}
 $$
 
 实现时可以先计算完整的 $W_{\mathrm{su}}=\bar{H}V$，再取前 $S$ 列；这和先取 $V$ 的前 $S$ 列再相乘是等价的。最后，需要对 $W_i$ 的每一列做归一化。
@@ -101,18 +116,19 @@ $$
 接着转成等效信道矩阵：
 
 $$
-\tilde{H} = W_{\mathrm{concat}}^{H}
+\tilde{H} = W_{\mathrm{concat}}^{H} \in \mathbb{C}^{M \times P}
 $$
 
-之后构造正则化 Gram 矩阵：
+其中 $M=U S$ 。之后构造正则化 Gram 矩阵：
 
 $$
 G
 =
 \tilde{H}\tilde{H}^{H} + \alpha I
+\in \mathbb{C}^{M \times M}
 $$
 
-其中 $\alpha I$ 是很小的正则项，用来提高求逆时的数值稳定性。最后计算 MU / EZF 预编码：
+其中 $\alpha I$ 是很小的正则项，用来提高求逆时的数值稳定性。最后计算 MU 预编码：
 
 $$
 W_{\mathrm{mu}}
@@ -120,22 +136,23 @@ W_{\mathrm{mu}}
 \left(
 \tilde{H}^{H} G^{-1}
 \right)^{T}
+\in \mathbb{C}^{M \times P}
 $$
 
-得到的结果会重新整理成每个用户、每个时间、每个 RBG、每个发射端、每个流对应的形式。整个 $\mathcal{W}$ 张量形状按统一维度顺序为 $(U, T, RBG, Tx, S)$。
+得到的结果会重新整理成每个用户、每个时间、每个 RBG、每个发射端、每个流对应的形式。整个 $\mathcal{W}$ 张量形状按统一维度顺序为 $(U, T, RBG, P, S)$。
 
 ### 从 $\mathcal{H}$ 到 $\mathcal{W}$ 的 MAC 统计
 
 对每个时间、RBG、用户，单用户预编码包含：
 
-- 构造 $R=\sum_i H_i^HH_i$，约为 $N\,Rx^2Tx$
-- 对 $R$ 做 SVD，约为 $Rx^3$
-- 计算 $W_{\mathrm{su}}=\bar{H}V$，约为 $Tx\,Rx^2$
+- 构造 $R=\sum_i H_i^HH_i$，约为 $N\,Q^2P$
+- 对 $R$ 做 SVD，约为 $Q^3$
+- 计算 $W_{\mathrm{su}}=\bar{H}V$，约为 $P\,Q^2$
 
-设 $M=U S$。对每个时间、RBG，多用户预编码包含：
+对每个时间、RBG，多用户预编码包含：
 
-- 构造 $\tilde{H}\tilde{H}^H$，其中 $\tilde{H}$ 的规模为 $M \times Tx$，约为 $M^2Tx$
+- 构造 $\tilde{H}\tilde{H}^H$，其中 $\tilde{H}$ 的规模为 $M \times P$，约为 $M^2P$
 - 对正则化 Gram 矩阵求逆，规模为 $M \times M$，约为 $M^3$
-- 计算 $\tilde{H}^HG^{-1}$ 得到最终 $W_{\mathrm{mu}}$，约为 $Tx\,M^2$
+- 计算 $\tilde{H}^HG^{-1}$ 得到最终 $W_{\mathrm{mu}}$，约为 $P\,M^2$
 
 总 MAC 按上述操作在所有时间、RBG 和用户上的调用次数累加。
